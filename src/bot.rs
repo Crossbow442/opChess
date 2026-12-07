@@ -201,8 +201,8 @@ struct Style {
 }
 
 /// (rating, random, temperature, depth); ratings in between are interpolated.
-/// The 1300 anchor is tuned to score a little below Stockfish's lowest `UCI_Elo`
-/// (1320) so the slider has no jump where Stockfish takes over (see `bot_seam`).
+/// The 1300 anchor is tuned to play about evenly with Stockfish's lowest `UCI_Elo`
+/// (1320), so the slider has no jump where Stockfish takes over (see `bot_seam`).
 const STYLE_ANCHORS: [(u32, f64, f64, f64); 7] = [
     (100, 0.50, 300.0, 1.0),
     (400, 0.30, 200.0, 1.0),

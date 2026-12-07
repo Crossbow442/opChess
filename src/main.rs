@@ -112,6 +112,59 @@ struct BotGame {
     announced: bool,
 }
 
+/// A bot-vs-bot match: one or more games between bots A and B, alternating colours.
+struct BotMatch {
+    a: Level,
+    b: Level,
+    games_total: usize,
+    /// Finished games, oldest first. The game being played is `App::game`.
+    finished: Vec<Game>,
+    a_score: f32,
+    b_score: f32,
+    /// The ply count when the bot was last asked for a move.
+    requested_at: Option<usize>,
+    /// When the current game ended; the next one starts `MATCH_PAUSE` seconds later.
+    ended_at: Option<f64>,
+}
+
+/// Seconds between the end of one match game and the start of the next.
+const MATCH_PAUSE: f64 = 2.0;
+
+impl BotMatch {
+    /// Bot A has White in games 1, 3, 5... (`game` counts from 0).
+    fn a_is_white(game: usize) -> bool {
+        game % 2 == 0
+    }
+
+    /// (White's level, Black's level) in game `game`.
+    fn levels(&self, game: usize) -> (Level, Level) {
+        if Self::a_is_white(game) { (self.a, self.b) } else { (self.b, self.a) }
+    }
+
+    /// Display names for bots A and B (marked A/B when the levels are equal).
+    fn names(&self) -> (String, String) {
+        let (a, b) = (self.a.label(), self.b.label());
+        if a == b { (format!("{a} (A)"), format!("{b} (B)")) } else { (a, b) }
+    }
+
+    fn score_line(&self) -> String {
+        let points = |s: f32| if s.fract() == 0.0 { format!("{}", s as u32) } else { format!("{s:.1}") };
+        let (a, b) = self.names();
+        format!("{a} {}-{} {b}", points(self.a_score), points(self.b_score))
+    }
+
+    /// A fresh game `game` of the match, with PGN tags filled in.
+    fn new_game(&self, game: usize) -> Game {
+        let mut g = Game::new();
+        let (white, black) = self.levels(game);
+        g.set_tag("Event", "Bot match");
+        g.set_tag("Round", &(game + 1).to_string());
+        g.set_tag("White", &format!("opChess bot ({})", white.label()));
+        g.set_tag("Black", &format!("opChess bot ({})", black.label()));
+        g
+    }
+}
+
 struct Message {
     text: String,
     is_error: bool,
@@ -130,7 +183,8 @@ struct App {
     /// A promotion move waiting for the player to choose a piece.
     pending_promotion: Option<(Square, Square)>,
     history_scroll: usize,
-    history_len_seen: usize,
+    /// (viewed game, viewed ply, move count) when the move list last scrolled; None forces a scroll.
+    history_key: Option<(Option<usize>, usize, usize)>,
     message: Option<Message>,
     analyzer: Analyzer,
     /// The position the analyzer was last asked about.
@@ -148,8 +202,13 @@ struct App {
     bot: Option<Bot>,
     bot_game: Option<BotGame>,
     show_bot_setup: bool,
-    /// The rating slider is being dragged.
-    slider_drag: bool,
+    bot_match: Option<BotMatch>,
+    /// Browsing: a finished match game to show instead of the current one.
+    view_game: Option<usize>,
+    /// Browsing: show the position after this many moves instead of the latest one.
+    view_ply: Option<usize>,
+    /// Which rating slider is being dragged.
+    slider_drag: Option<u8>,
     /// When Resign was first clicked; a second click within a few seconds confirms.
     resign_armed_at: Option<f64>,
 }
@@ -167,7 +226,7 @@ impl App {
             press_on_selected: false,
             pending_promotion: None,
             history_scroll: 0,
-            history_len_seen: 0,
+            history_key: None,
             message: None,
             analyzer,
             analyzed: None,
@@ -180,7 +239,10 @@ impl App {
             bot: None,
             bot_game: None,
             show_bot_setup: false,
-            slider_drag: false,
+            bot_match: None,
+            view_game: None,
+            view_ply: None,
+            slider_drag: None,
             resign_armed_at: None,
         }
     }
@@ -193,14 +255,16 @@ impl App {
         self.selected = None;
         self.dragging = false;
         self.pending_promotion = None;
+        self.go_live();
     }
 
     fn load_game(&mut self, game: Game, what: &str) {
         self.leave_bot_game();
+        self.leave_match();
         let n = game.moves().len();
         self.game = game;
         self.reset_interaction();
-        self.history_len_seen = usize::MAX; // force scroll to the end
+        self.history_key = None; // force scroll to the end
         let detail = if n > 0 { format!(" ({n} half-moves)") } else { String::new() };
         self.notify(format!("Loaded {what}{detail}"), false);
     }
@@ -236,9 +300,173 @@ impl App {
             && self.game.position().piece_at(s).is_some_and(|p| p.color == self.game.position().side_to_move)
     }
 
-    /// False while it is the bot's turn.
+    /// False while it is the bot's turn, and always in a bot match.
     fn human_to_move(&self) -> bool {
-        self.bot_game.as_ref().is_none_or(|b| b.human == self.game.position().side_to_move)
+        self.bot_match.is_none() && self.bot_game.as_ref().is_none_or(|b| b.human == self.game.position().side_to_move)
+    }
+
+    // ------------------------------------------------------------ browsing
+
+    /// The game on the board: the current one, or a finished match game being reviewed.
+    fn shown_game(&self) -> &Game {
+        match (self.view_game, &self.bot_match) {
+            (Some(i), Some(m)) if i < m.finished.len() => &m.finished[i],
+            _ => &self.game,
+        }
+    }
+
+    /// How many moves of the shown game are on the board.
+    fn shown_ply(&self) -> usize {
+        let n = self.shown_game().moves().len();
+        self.view_ply.map_or(n, |p| p.min(n))
+    }
+
+    /// Showing the current game's latest position (the board accepts moves only then).
+    fn is_live(&self) -> bool {
+        self.view_game.is_none() && self.view_ply.is_none()
+    }
+
+    fn shown_position(&self) -> Position {
+        match self.view_ply {
+            None => *self.shown_game().position(),
+            Some(_) => self.shown_game().position_at(self.shown_ply()),
+        }
+    }
+
+    /// The shown game's result, if the board shows its final position.
+    fn shown_outcome(&self) -> Option<Outcome> {
+        let g = self.shown_game();
+        if self.shown_ply() == g.moves().len() { g.outcome() } else { None }
+    }
+
+    fn shown_last_move(&self) -> Option<Move> {
+        let ply = self.shown_ply();
+        ply.checked_sub(1).map(|i| self.shown_game().moves()[i])
+    }
+
+    fn go_live(&mut self) {
+        self.view_game = None;
+        self.view_ply = None;
+    }
+
+    /// Show the position after `ply` moves of the shown game (its end: follow new moves).
+    fn view_at(&mut self, ply: usize) {
+        let n = self.shown_game().moves().len();
+        self.view_ply = if ply >= n { None } else { Some(ply) };
+        self.selected = None;
+        self.dragging = false;
+        self.pending_promotion = None;
+    }
+
+    fn step_view(&mut self, delta: isize) {
+        let ply = (self.shown_ply() as isize + delta).max(0) as usize;
+        self.view_at(ply);
+    }
+
+    /// Switch to an earlier (negative) or later (positive) game of the match, at its end.
+    fn step_game(&mut self, delta: isize) {
+        let Some(m) = &self.bot_match else { return };
+        let latest = m.finished.len();
+        let current = self.view_game.unwrap_or(latest);
+        let target = (current as isize + delta).clamp(0, latest as isize) as usize;
+        if target == current {
+            let text = if delta < 0 { "This is the first game" } else { "This is the latest game" };
+            self.notify(text, false);
+            return;
+        }
+        self.view_game = (target < latest).then_some(target);
+        self.view_ply = None;
+        self.selected = None;
+    }
+
+    // ------------------------------------------------------------ bot matches
+
+    fn start_match(&mut self) {
+        self.leave_bot_game();
+        self.bot.get_or_insert_with(Bot::new).cancel();
+        let m = BotMatch {
+            a: self.settings.match_a,
+            b: self.settings.match_b,
+            games_total: self.settings.match_games.max(1),
+            finished: Vec::new(),
+            a_score: 0.0,
+            b_score: 0.0,
+            requested_at: None,
+            ended_at: None,
+        };
+        self.game = m.new_game(0);
+        let (a, b) = m.names();
+        let games = m.games_total;
+        self.bot_match = Some(m);
+        self.reset_interaction();
+        self.history_key = None;
+        self.flipped = false;
+        self.show_bot_setup = false;
+        self.save_settings();
+        let plural = if games == 1 { "game" } else { "games" };
+        self.notify(format!("Bot match: {a} vs {b}, {games} {plural}"), false);
+    }
+
+    /// Back to free play with the current game's position on the board.
+    fn leave_match(&mut self) {
+        if self.bot_match.take().is_some() {
+            if let Some(bot) = &self.bot {
+                bot.cancel();
+            }
+            self.go_live();
+        }
+    }
+
+    /// Play the bots' moves, score finished games and start the next one.
+    fn update_match(&mut self) {
+        let (Some(m), Some(bot)) = (&mut self.bot_match, &self.bot) else { return };
+        let index = m.finished.len();
+        self.game.apply_fifty_move_rule();
+        if let Some(outcome) = self.game.outcome() {
+            let now = get_time();
+            match m.ended_at {
+                None => {
+                    m.ended_at = Some(now);
+                    let white_points = match outcome {
+                        Outcome::Checkmate { winner } | Outcome::Resignation { winner } => {
+                            if winner == Side::White { 1.0 } else { 0.0 }
+                        }
+                        _ => 0.5,
+                    };
+                    let a_points = if BotMatch::a_is_white(index) { white_points } else { 1.0 - white_points };
+                    m.a_score += a_points;
+                    m.b_score += 1.0 - a_points;
+                    if index + 1 >= m.games_total {
+                        let text = format!("Match over: {}", m.score_line());
+                        self.notify(text, false);
+                    }
+                }
+                Some(t) if now - t >= MATCH_PAUSE && index + 1 < m.games_total => {
+                    let next = m.new_game(index + 1);
+                    m.finished.push(std::mem::replace(&mut self.game, next));
+                    m.requested_at = None;
+                    m.ended_at = None;
+                    // Someone browsing the game that just ended keeps looking at it.
+                    if self.view_game.is_none() && self.view_ply.is_some() {
+                        self.view_game = Some(index);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let ply = self.game.moves().len();
+        if m.requested_at != Some(ply) {
+            let (white, black) = m.levels(index);
+            let level = if self.game.position().side_to_move == Side::White { white } else { black };
+            bot.request(self.game.start_position(), self.game.moves(), level);
+            m.requested_at = Some(ply);
+        }
+        if let Some(mv) = bot.take() {
+            if let Err(e) = self.game.play(mv) {
+                self.notify(format!("Bot: {e}"), true);
+            }
+        }
     }
 
     // ------------------------------------------------------------ bot games
@@ -251,6 +479,7 @@ impl App {
     }
 
     fn start_bot_game(&mut self) {
+        self.leave_match();
         let level = self.settings.bot_level;
         let human = self.settings.bot_side.resolve();
         self.bot.get_or_insert_with(Bot::new).cancel();
@@ -262,7 +491,7 @@ impl App {
         game.set_tag("Black", black);
         self.game = game;
         self.reset_interaction();
-        self.history_len_seen = usize::MAX;
+        self.history_key = None;
         self.flipped = human == Side::Black;
         self.bot_game = Some(BotGame {
             level,
@@ -373,6 +602,9 @@ impl App {
     }
 
     fn handle_board_input(&mut self, l: &Layout) {
+        if !self.is_live() {
+            return; // browsing: the board is read-only
+        }
         let mouse = mouse_position();
 
         if let Some((from, to)) = self.pending_promotion {
@@ -437,15 +669,41 @@ impl App {
             self.show_bot_setup = false;
         }
         if self.show_bot_setup {
-            let i = self.settings.bot_level.index();
-            if is_key_pressed(KeyCode::Left) && i > 0 {
-                self.settings.bot_level = Level::from_index(i - 1);
-            }
-            if is_key_pressed(KeyCode::Right) {
-                self.settings.bot_level = Level::from_index(i + 1);
+            if !self.settings.bot_match_mode {
+                let i = self.settings.bot_level.index();
+                if is_key_pressed(KeyCode::Left) && i > 0 {
+                    self.settings.bot_level = Level::from_index(i - 1);
+                }
+                if is_key_pressed(KeyCode::Right) {
+                    self.settings.bot_level = Level::from_index(i + 1);
+                }
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
-                self.start_bot_game();
+                if self.settings.bot_match_mode {
+                    self.start_match();
+                } else {
+                    self.start_bot_game();
+                }
+            }
+        } else {
+            // Browse the moves: arrows step, Home/End jump; Up/Down switch match games.
+            if is_key_pressed(KeyCode::Left) {
+                self.step_view(-1);
+            }
+            if is_key_pressed(KeyCode::Right) {
+                self.step_view(1);
+            }
+            if is_key_pressed(KeyCode::Home) {
+                self.view_at(0);
+            }
+            if is_key_pressed(KeyCode::End) {
+                self.view_at(usize::MAX);
+            }
+            if is_key_pressed(KeyCode::Up) {
+                self.step_game(-1);
+            }
+            if is_key_pressed(KeyCode::Down) {
+                self.step_game(1);
             }
         }
         let cmd = is_key_down(KeyCode::LeftSuper)
@@ -506,7 +764,7 @@ impl App {
     }
 
     fn draw_board(&self, l: &Layout) {
-        let pos = self.game.position();
+        let pos = &self.shown_position();
 
         // Frame
         let frame = l.rect(BOARD_X - 6.0, BOARD_Y - 6.0, 8.0 * SQUARE + 12.0, 8.0 * SQUARE + 12.0);
@@ -519,7 +777,7 @@ impl App {
             draw_rectangle(r.x, r.y, r.w, r.h, if light { theme.light } else { theme.dark });
         }
 
-        if let Some(m) = self.game.last_move().filter(|_| self.settings.show_last_move) {
+        if let Some(m) = self.shown_last_move().filter(|_| self.settings.show_last_move) {
             for s in [m.from, m.to] {
                 let r = self.square_rect(l, s);
                 draw_rectangle(r.x, r.y, r.w, r.h, LAST_MOVE);
@@ -629,7 +887,6 @@ impl App {
 
     /// Keep the background analysis pointed at the current position and animate the bar.
     fn update_analysis(&mut self) {
-        let pos = *self.game.position();
         self.analyzer.poll();
         if self.eval_hidden() {
             // Nothing to show, so don't spend the CPU (the bot needs it).
@@ -638,17 +895,21 @@ impl App {
             }
             return;
         }
+        let pos = self.shown_position();
+        let outcome = self.shown_outcome();
         if self.analyzed != Some(pos) {
             self.analyzed = Some(pos);
             // A resigned position is still worth evaluating.
-            if self.game.is_over() && !matches!(self.game.outcome(), Some(Outcome::Resignation { .. })) {
+            if outcome.is_some() && !matches!(outcome, Some(Outcome::Resignation { .. })) {
                 self.analyzer.stop();
             } else {
                 // The full move list lets the engine know about repetitions.
-                self.analyzer.analyze(self.game.start_position(), self.game.moves());
+                let g = self.shown_game();
+                let (start, moves) = (*g.start_position(), g.moves()[..self.shown_ply()].to_vec());
+                self.analyzer.analyze(&start, &moves);
             }
         }
-        self.bar_target = match self.game.outcome() {
+        self.bar_target = match outcome {
             Some(Outcome::Checkmate { winner: Side::White }) => 1.0,
             Some(Outcome::Checkmate { winner: Side::Black }) => 0.0,
             Some(Outcome::Resignation { .. }) | None => match self.analyzer.latest() {
@@ -663,13 +924,13 @@ impl App {
 
     /// Text for the end of the bar: the evaluation, or the result once the game is over.
     fn bar_label(&self) -> Option<(String, bool)> {
-        match self.game.outcome() {
+        match self.shown_outcome() {
             Some(Outcome::Checkmate { winner } | Outcome::Resignation { winner }) => {
                 Some((if winner == Side::White { "1-0" } else { "0-1" }.into(), winner == Side::White))
             }
             Some(_) => Some(("\u{00BD}".into(), true)),
             None => {
-                let a = self.analyzer.latest().filter(|a| a.position == *self.game.position())?;
+                let a = self.analyzer.latest().filter(|a| a.position == self.shown_position())?;
                 Some((a.score.short_label(), a.score.white_is_better()))
             }
         }
@@ -710,10 +971,10 @@ impl App {
     fn eval_lines(&self) -> (String, String) {
         let name = self.analyzer.engine_name();
         let switch = if self.analyzer.can_switch() { "   (E to switch)" } else { "" };
-        if let Some(o) = self.game.outcome() {
+        if let Some(o) = self.shown_outcome() {
             return (format!("Result {}", o.result()), format!("{name}{switch}"));
         }
-        match self.analyzer.latest().filter(|a| a.position == *self.game.position()) {
+        match self.analyzer.latest().filter(|a| a.position == self.shown_position()) {
             None => ("Evaluating...".into(), format!("{name}{switch}")),
             Some(a) => {
                 let mut eval = format!("Eval {}", a.score.label());
@@ -740,9 +1001,12 @@ impl App {
         let inner_w = PANEL_W - 40.0;
 
         // Status
-        let pos = *self.game.position();
-        let (status, status_color) = match self.game.outcome() {
+        let pos = self.shown_position();
+        let outcome = self.shown_outcome();
+        let (ply, total) = (self.shown_ply(), self.shown_game().moves().len());
+        let (status, status_color) = match outcome {
             Some(o) => (o.description(), ACCENT),
+            None if !self.is_live() => (format!("Viewing move {ply} of {total}"), ACCENT),
             None => {
                 let mut s = format!("{} to move", pos.side_to_move.name());
                 if pos.in_check() {
@@ -756,61 +1020,80 @@ impl App {
             Side::Black => BLACK,
         };
         let dot = l.rect(x, 74.0, 16.0, 16.0);
-        if self.game.outcome().is_none() {
+        if outcome.is_none() {
             draw_circle(dot.center().x, dot.center().y, dot.w / 2.0, turn_color);
             draw_circle_lines(dot.center().x, dot.center().y, dot.w / 2.0, l.len(1.5), TEXT_DIM);
-            self.text(l, &status, x + 26.0, 89.0, 24.0, status_color);
+            self.text(l, &status, x + 26.0, 89.0, if self.is_live() { 24.0 } else { 22.0 }, status_color);
         } else {
             self.text(l, &status, x, 89.0, 22.0, status_color);
         }
 
-        // Engine evaluation (or, against the bot, who is playing)
-        let (line1, line2) = match &self.bot_game {
-            Some(bg) => {
-                let players = format!("You ({}) vs bot {}", bg.human.name(), bg.level.label());
-                let eval = if self.eval_hidden() { "Eval hidden until the game ends".to_string() } else { self.eval_lines().0 };
-                (players, eval)
-            }
-            None => self.eval_lines(),
+        // Engine evaluation, plus who is playing in bot games.
+        let shown_index = self.bot_match.as_ref().map(|m| self.view_game.unwrap_or(m.finished.len()));
+        let (line1, line2) = if let (Some(m), Some(i)) = (&self.bot_match, shown_index) {
+            (self.eval_lines().0, format!("Game {}/{}  \u{00B7}  {}", i + 1, m.games_total, m.score_line()))
+        } else if let Some(bg) = &self.bot_game {
+            let players = format!("You ({}) vs bot {}", bg.human.name(), bg.level.label());
+            let eval = if self.eval_hidden() { "Eval hidden until the game ends".to_string() } else { self.eval_lines().0 };
+            (players, eval)
+        } else {
+            self.eval_lines()
         };
         self.text(l, &line1, x, 120.0, 17.0, TEXT);
         self.text(l, &line2, x, 142.0, 14.0, TEXT_DIM);
 
-        // Move history
-        self.text(l, "Moves", x, 176.0, 17.0, TEXT_DIM);
+        // Move history header: in a match, which bot has which colour.
+        let header = match (&self.bot_match, shown_index) {
+            (Some(m), Some(i)) => {
+                let (w, b) = m.levels(i);
+                format!("White {}  \u{00B7}  Black {}", w.label(), b.label())
+            }
+            _ => "Moves".to_string(),
+        };
+        self.text(l, &header, x, 176.0, 16.0, TEXT_DIM);
+        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 157.0, 104.0, 25.0, true) {
+            self.go_live();
+        }
+
+        // Move list. Each cell is the index of a move; click one to view the position after it.
         let list_top = 186.0;
         let list_h = 274.0;
         let row_h = 26.0;
         let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
         draw_rectangle(list.x, list.y, list.w, list.h, Color::new(0.17, 0.175, 0.2, 1.0));
 
-        let start = self.game.start_position();
-        let mut rows: Vec<(u32, String, String)> = Vec::new();
-        let mut number = start.fullmove_number;
-        let mut white_turn = start.side_to_move == Side::White;
-        for san in self.game.san_moves() {
-            if white_turn || rows.is_empty() {
-                rows.push((number, String::new(), String::new()));
-                if !white_turn {
-                    rows.last_mut().unwrap().1 = "...".into();
-                }
+        let shown = self.shown_game();
+        let sans: Vec<String> = shown.san_moves().to_vec();
+        let start = *shown.start_position();
+        let black_first = start.side_to_move == Side::Black;
+        let row_of = |k: usize| if black_first { (k + 1) / 2 } else { k / 2 };
+        let mut rows: Vec<(u32, Option<usize>, Option<usize>)> = Vec::new();
+        for k in 0..sans.len() {
+            let r = row_of(k);
+            if r == rows.len() {
+                rows.push((start.fullmove_number + r as u32, None, None));
             }
-            let row = rows.last_mut().unwrap();
-            if white_turn {
-                row.1 = san.clone();
+            let white_move = (k % 2 == 0) != black_first;
+            if white_move {
+                rows[r].1 = Some(k);
             } else {
-                row.2 = san.clone();
-                number += 1;
+                rows[r].2 = Some(k);
             }
-            white_turn = !white_turn;
         }
 
         let visible = (list_h / row_h).floor() as usize;
         let max_scroll = rows.len().saturating_sub(visible);
-        let ply = self.game.san_moves().len();
-        if ply != self.history_len_seen {
-            self.history_len_seen = ply;
-            self.history_scroll = max_scroll;
+        // Scroll to the shown move whenever it (or the game) changes.
+        let key = (self.view_game, ply, total);
+        if self.history_key != Some(key) {
+            self.history_key = Some(key);
+            match ply.checked_sub(1).map(row_of) {
+                _ if self.is_live() => self.history_scroll = max_scroll,
+                None => self.history_scroll = 0,
+                Some(row) if row < self.history_scroll => self.history_scroll = row,
+                Some(row) if row >= self.history_scroll + visible => self.history_scroll = row + 1 - visible,
+                Some(_) => {}
+            }
         }
         if list.contains(mouse_position().into()) {
             let wheel = mouse_wheel().1;
@@ -822,7 +1105,8 @@ impl App {
         }
         self.history_scroll = self.history_scroll.min(max_scroll);
 
-        let last_is_white = start.side_to_move == Side::White && ply % 2 == 1 || start.side_to_move == Side::Black && ply % 2 == 0 && ply > 0;
+        let current = ply.checked_sub(1);
+        let mut clicked_move = None;
         for (i, (n, w, b)) in rows.iter().enumerate().skip(self.history_scroll).take(visible) {
             let y = list_top + (i - self.history_scroll) as f32 * row_h;
             if i % 2 == 1 {
@@ -831,11 +1115,27 @@ impl App {
             }
             let base = y + 19.0;
             self.text(l, &format!("{n}."), x, base, 18.0, TEXT_DIM);
-            let is_last_row = i + 1 == rows.len();
-            let w_color = if is_last_row && last_is_white { ACCENT } else { TEXT };
-            let b_color = if is_last_row && !last_is_white && ply > 0 { ACCENT } else { TEXT };
-            self.text(l, w, x + 52.0, base, 18.0, w_color);
-            self.text(l, b, x + 160.0, base, 18.0, b_color);
+            for (k, cx, cw) in [(*w, x + 44.0, 104.0), (*b, x + 152.0, inner_w - 152.0)] {
+                let Some(k) = k else {
+                    if cx < x + 100.0 {
+                        self.text(l, "...", cx + 8.0, base, 18.0, TEXT);
+                    }
+                    continue;
+                };
+                let cell = l.rect(cx, y, cw, row_h);
+                if Some(k) == current {
+                    draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color::new(0.35, 0.75, 0.95, 0.18));
+                } else if cell.contains(mouse_position().into()) {
+                    draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color::new(1.0, 1.0, 1.0, 0.06));
+                }
+                self.text(l, &sans[k], cx + 8.0, base, 18.0, if Some(k) == current { ACCENT } else { TEXT });
+                if self.clicked(cell) {
+                    clicked_move = Some(k);
+                }
+            }
+        }
+        if let Some(k) = clicked_move {
+            self.view_at(k + 1);
         }
         if rows.is_empty() {
             self.text(l, "No moves yet", x, list_top + 24.0, 17.0, TEXT_DIM);
@@ -849,13 +1149,21 @@ impl App {
             draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
         }
 
-        // Buttons
+        // Buttons: four rows that depend on the mode.
         let bw = (inner_w - 12.0) / 2.0;
         let bh = 40.0;
         let by = 476.0;
         let x2 = x + bw + 12.0;
         let in_bot_game = self.bot_game.is_some();
-        if !in_bot_game {
+        let match_over = self.bot_match.as_ref().map(|m| self.game.is_over() && m.finished.len() + 1 >= m.games_total);
+        if match_over.is_some() {
+            if self.button(l, "Prev game", x, by, bw, bh) {
+                self.step_game(-1);
+            }
+            if self.button(l, "Next game", x2, by, bw, bh) {
+                self.step_game(1);
+            }
+        } else if !in_bot_game {
             if self.button(l, "New game", x, by, bw, bh) {
                 self.game = Game::new();
                 self.reset_interaction();
@@ -888,14 +1196,14 @@ impl App {
             }
         }
         if self.button(l, "Copy FEN", x, by + 52.0, bw, bh) {
-            clipboard_set(&self.game.position().to_fen());
+            clipboard_set(&self.shown_position().to_fen());
             self.notify("FEN copied to clipboard", false);
         }
-        if self.button(l, "Copy PGN", x + bw + 12.0, by + 52.0, bw, bh) {
-            clipboard_set(&self.game.to_pgn());
+        if self.button(l, "Copy PGN", x2, by + 52.0, bw, bh) {
+            clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        if in_bot_game {
+        if in_bot_game || match_over.is_some() {
             if self.button(l, "Flip board (F)", x, by + 104.0, bw, bh) {
                 self.flipped = !self.flipped;
             }
@@ -905,13 +1213,32 @@ impl App {
         if self.button(l, "Settings", x2, by + 104.0, bw, bh) {
             self.show_settings = true;
         }
-        if in_bot_game {
-            if self.button(l, "Leave bot game", x, by + 156.0, inner_w, bh) {
-                self.leave_bot_game();
-                self.notify("Left the bot game - the position stays on the board", false);
+        match match_over {
+            Some(false) => {
+                if self.button(l, "Stop match", x, by + 156.0, inner_w, bh) {
+                    self.leave_match();
+                    self.notify("Match stopped - the position stays on the board", false);
+                }
             }
-        } else if self.button(l, "Play vs bot", x, by + 156.0, inner_w, bh) {
-            self.open_bot_setup();
+            Some(true) => {
+                if self.button(l, "New match", x, by + 156.0, bw, bh) {
+                    self.open_bot_setup();
+                }
+                if self.button(l, "Leave match", x2, by + 156.0, bw, bh) {
+                    self.leave_match();
+                }
+            }
+            None if in_bot_game => {
+                if self.button(l, "Leave bot game", x, by + 156.0, inner_w, bh) {
+                    self.leave_bot_game();
+                    self.notify("Left the bot game - the position stays on the board", false);
+                }
+            }
+            None => {
+                if self.button(l, "Play vs bot / Bot match", x, by + 156.0, inner_w, bh) {
+                    self.open_bot_setup();
+                }
+            }
         }
         self.draw_message(l, x);
     }
@@ -1096,28 +1423,12 @@ impl App {
         self.clicked(r)
     }
 
-    fn draw_bot_setup(&mut self, l: &Layout) {
-        let x = PANEL_X + 20.0;
-        let inner_w = PANEL_W - 40.0;
-
-        self.text(l, "Play vs bot", x, 89.0, 24.0, TEXT);
-        if self.button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
-            self.show_bot_setup = false;
-            self.save_settings();
-            return;
-        }
-
-        // Rating, big, with a rough strength description.
-        let level = self.settings.bot_level;
-        self.text(l, "Strength", x, 128.0, 15.0, TEXT_DIM);
-        self.text(l, &level.label(), x, 172.0, 40.0, TEXT);
-        let num_w = self.text_width(l, &level.label(), 40.0) / l.s;
-        self.text(l, level.title(), x + num_w + 12.0, 170.0, 17.0, TEXT_DIM);
-
-        // Slider: one stop per 100 points, then Max.
+    /// A rating slider (one stop per 100 points, then Max). Returns the level after any
+    /// dragging this frame; `id` tells the sliders apart.
+    fn level_slider(&mut self, l: &Layout, id: u8, x: f32, y: f32, w: f32, level: Level) -> Level {
         let stops = Level::STOPS;
         let knob_r = 10.0;
-        let track = l.rect(x + knob_r, 198.0, inner_w - 2.0 * knob_r, 6.0);
+        let track = l.rect(x + knob_r, y, w - 2.0 * knob_r, 6.0);
         let frac = level.index() as f32 / (stops - 1) as f32;
         let knob_x = track.x + track.w * frac;
         let cy = track.center().y;
@@ -1125,59 +1436,110 @@ impl App {
         draw_rectangle(track.x, track.y, knob_x - track.x, track.h, ACCENT);
         draw_circle(knob_x, cy, l.len(knob_r), WHITE);
         draw_circle_lines(knob_x, cy, l.len(knob_r), l.len(2.0), ACCENT);
-        let hit = l.rect(x, 198.0 - 14.0, inner_w, 34.0);
-        let (mx, _) = mouse_position();
-        if self.clicked(hit) {
-            self.slider_drag = true;
+        if self.clicked(l.rect(x, y - 14.0, w, 34.0)) {
+            self.slider_drag = Some(id);
         }
         if !is_mouse_button_down(MouseButton::Left) {
-            self.slider_drag = false;
+            self.slider_drag = None;
         }
-        if self.slider_drag {
-            let t = ((mx - track.x) / track.w).clamp(0.0, 1.0);
-            let new = Level::from_index((t * (stops - 1) as f32).round() as usize);
-            self.settings.bot_level = new;
+        if self.slider_drag != Some(id) {
+            return level;
         }
-        self.text(l, "100", x, 232.0, 13.0, TEXT_DIM);
+        let t = ((mouse_position().0 - track.x) / track.w).clamp(0.0, 1.0);
+        Level::from_index((t * (stops - 1) as f32).round() as usize)
+    }
+
+    /// A grid of preset buttons; returns the one clicked.
+    #[allow(clippy::too_many_arguments)]
+    fn level_presets(&self, l: &Layout, presets: &[Level], per_row: usize, x: f32, y: f32, w: f32, h: f32, current: Level) -> Option<Level> {
+        let gap = 8.0;
+        let pw = (w - (per_row - 1) as f32 * gap) / per_row as f32;
+        let mut chosen = None;
+        for (i, &p) in presets.iter().enumerate() {
+            let px = x + (i % per_row) as f32 * (pw + gap);
+            let py = y + (i / per_row) as f32 * (h + gap);
+            if self.choice_button(l, &p.label(), px, py, pw, h, current == p) {
+                chosen = Some(p);
+            }
+        }
+        chosen
+    }
+
+    fn draw_bot_setup(&mut self, l: &Layout) {
+        let x = PANEL_X + 20.0;
+        let inner_w = PANEL_W - 40.0;
+        let gap = 8.0;
+        let match_mode = self.settings.bot_match_mode;
+
+        self.text(l, if match_mode { "Bot match" } else { "Play vs bot" }, x, 89.0, 24.0, TEXT);
+        if self.button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+            self.show_bot_setup = false;
+            self.save_settings();
+            return;
+        }
+
+        // Mode switch.
+        let mw = (inner_w - gap) / 2.0;
+        if self.choice_button(l, "You vs bot", x, 108.0, mw, 34.0, !match_mode) {
+            self.settings.bot_match_mode = false;
+        }
+        if self.choice_button(l, "Bot vs bot", x + mw + gap, 108.0, mw, 34.0, match_mode) {
+            self.settings.bot_match_mode = true;
+        }
+
+        if match_mode {
+            self.draw_match_setup(l, x, inner_w);
+            if self.button(l, "Start match  (Enter)", x, 632.0, inner_w, 44.0) {
+                self.start_match();
+                return;
+            }
+        } else {
+            self.draw_play_setup(l, x, inner_w);
+            if self.button(l, "Start game  (Enter)", x, 632.0, inner_w, 44.0) {
+                self.start_bot_game();
+                return;
+            }
+        }
+        self.draw_message(l, x);
+    }
+
+    /// Setup for a game against the bot.
+    fn draw_play_setup(&mut self, l: &Layout, x: f32, inner_w: f32) {
+        let gap = 8.0;
+
+        // Rating, big, with a rough strength description.
+        let level = self.settings.bot_level;
+        self.text(l, "Strength", x, 174.0, 15.0, TEXT_DIM);
+        self.text(l, &level.label(), x, 218.0, 40.0, TEXT);
+        let num_w = self.text_width(l, &level.label(), 40.0) / l.s;
+        self.text(l, level.title(), x + num_w + 12.0, 216.0, 17.0, TEXT_DIM);
+
+        self.settings.bot_level = self.level_slider(l, 0, x, 244.0, inner_w, level);
+        self.text(l, "100", x, 278.0, 13.0, TEXT_DIM);
         let max_w = self.text_width(l, "Max", 13.0) / l.s;
-        self.text(l, "Max", x + inner_w - max_w, 232.0, 13.0, TEXT_DIM);
+        self.text(l, "Max", x + inner_w - max_w, 278.0, 13.0, TEXT_DIM);
         let hint = "\u{2190} \u{2192} keys";
         let hint_w = self.text_width(l, hint, 13.0) / l.s;
-        self.text(l, hint, x + (inner_w - hint_w) / 2.0, 232.0, 13.0, TEXT_DIM);
+        self.text(l, hint, x + (inner_w - hint_w) / 2.0, 278.0, 13.0, TEXT_DIM);
 
-        // Presets.
-        let presets = [
-            Level::Rating(100),
-            Level::Rating(500),
-            Level::Rating(1000),
-            Level::Rating(1500),
-            Level::Rating(2000),
-            Level::Rating(2500),
-            Level::Rating(3000),
-            Level::Max,
-        ];
-        let gap = 8.0;
-        let pw = (inner_w - 3.0 * gap) / 4.0;
-        for (i, p) in presets.into_iter().enumerate() {
-            let px = x + (i % 4) as f32 * (pw + gap);
-            let py = 250.0 + (i / 4) as f32 * (34.0 + gap);
-            if self.choice_button(l, &p.label(), px, py, pw, 34.0, self.settings.bot_level == p) {
-                self.settings.bot_level = p;
-            }
+        let presets = [100, 500, 1000, 1500, 2000, 2500, 3000].map(Level::Rating);
+        let presets: Vec<Level> = presets.into_iter().chain([Level::Max]).collect();
+        if let Some(p) = self.level_presets(l, &presets, 4, x, 296.0, inner_w, 34.0, self.settings.bot_level) {
+            self.settings.bot_level = p;
         }
 
         // Side.
-        self.text(l, "You play", x, 360.0, 15.0, TEXT_DIM);
+        self.text(l, "You play", x, 406.0, 15.0, TEXT_DIM);
         let sw = (inner_w - 2.0 * gap) / 3.0;
         for (i, choice) in SideChoice::ALL.into_iter().enumerate() {
             let sx = x + i as f32 * (sw + gap);
-            if self.choice_button(l, choice.label(), sx, 370.0, sw, 40.0, self.settings.bot_side == choice) {
+            if self.choice_button(l, choice.label(), sx, 416.0, sw, 40.0, self.settings.bot_side == choice) {
                 self.settings.bot_side = choice;
             }
         }
 
         // Options.
-        if self.toggle_row(l, "Show eval during the game", self.settings.bot_show_eval, true, x, 430.0, inner_w) {
+        if self.toggle_row(l, "Show eval during the game", self.settings.bot_show_eval, true, x, 474.0, inner_w) {
             self.settings.bot_show_eval = !self.settings.bot_show_eval;
         }
         let eval_note = if self.settings.bot_show_eval {
@@ -1185,19 +1547,58 @@ impl App {
         } else {
             "Eval is hidden until the game ends"
         };
-        self.text(l, eval_note, x, 478.0, 14.0, TEXT_DIM);
+        self.text(l, eval_note, x, 522.0, 14.0, TEXT_DIM);
 
         // Which engine will play.
         if let Some(bot) = &self.bot {
-            self.text(l, "Engine", x, 520.0, 15.0, TEXT_DIM);
-            self.text(l, &bot.describe(self.settings.bot_level), x, 542.0, 16.0, TEXT);
+            self.text(l, "Engine", x, 562.0, 15.0, TEXT_DIM);
+            self.text(l, &bot.describe(self.settings.bot_level), x, 584.0, 16.0, TEXT);
+        }
+    }
+
+    /// Setup for a bot-vs-bot match: a strength picker per bot and the number of games.
+    fn draw_match_setup(&mut self, l: &Layout, x: f32, inner_w: f32) {
+        let presets = [100, 800, 1500, 2200, 3000].map(Level::Rating);
+        let presets: Vec<Level> = presets.into_iter().chain([Level::Max]).collect();
+        for (i, name) in ["White", "Black"].into_iter().enumerate() {
+            let y = 178.0 + i as f32 * 108.0;
+            let level = if i == 0 { self.settings.match_a } else { self.settings.match_b };
+            self.text(l, name, x, y, 15.0, TEXT_DIM);
+            self.text(l, &level.label(), x + 52.0, y + 1.0, 22.0, TEXT);
+            let lw = self.text_width(l, &level.label(), 22.0) / l.s;
+            self.text(l, level.title(), x + 52.0 + lw + 10.0, y, 14.0, TEXT_DIM);
+            let mut new = self.level_slider(l, i as u8 + 1, x, y + 18.0, inner_w, level);
+            if let Some(p) = self.level_presets(l, &presets, 6, x, y + 38.0, inner_w, 30.0, level) {
+                new = p;
+            }
+            if i == 0 {
+                self.settings.match_a = new;
+            } else {
+                self.settings.match_b = new;
+            }
         }
 
-        if self.button(l, "Start game  (Enter)", x, 632.0, inner_w, 44.0) {
-            self.start_bot_game();
-            return;
+        self.text(l, "Games", x, 394.0, 15.0, TEXT_DIM);
+        let counts = [1usize, 2, 4, 10, 20];
+        let gap = 8.0;
+        let cw = (inner_w - 4.0 * gap) / 5.0;
+        for (i, n) in counts.into_iter().enumerate() {
+            let cx = x + i as f32 * (cw + gap);
+            if self.choice_button(l, &n.to_string(), cx, 404.0, cw, 34.0, self.settings.match_games == n) {
+                self.settings.match_games = n;
+            }
         }
-        self.draw_message(l, x);
+        let note = if self.settings.match_games > 1 { "Colours swap after every game" } else { "A single game" };
+        self.text(l, note, x, 462.0, 14.0, TEXT_DIM);
+        self.text(l, "Browse the moves any time with \u{2190} \u{2192}", x, 482.0, 14.0, TEXT_DIM);
+
+        if let Some(bot) = &self.bot {
+            self.text(l, "Engines", x, 524.0, 15.0, TEXT_DIM);
+            let white = format!("White: {}", bot.describe(self.settings.match_a));
+            let black = format!("Black: {}", bot.describe(self.settings.match_b));
+            self.text(l, &white, x, 546.0, 14.0, TEXT);
+            self.text(l, &black, x, 566.0, 14.0, TEXT);
+        }
     }
 
     fn draw_message(&self, l: &Layout, x: f32) {
@@ -1252,10 +1653,15 @@ async fn main() {
     if std::env::var("CHESS_BOT").is_ok() {
         app.start_bot_game();
     }
+    if std::env::var("CHESS_MATCH").is_ok() {
+        app.start_match();
+    }
 
     // Debug aid: CHESS_SCREENSHOT=out.png renders one scene, saves it and exits.
     // Optional: CHESS_PGN=<movetext> to play moves first, CHESS_SELECT=<square> to select a piece.
     let screenshot = std::env::var("CHESS_SCREENSHOT").ok();
+    // CHESS_SCREENSHOT_AFTER=seconds waits longer before the screenshot (e.g. to let a bot match run).
+    let screenshot_after: f64 = std::env::var("CHESS_SCREENSHOT_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(2.5);
     if let Ok(pgn) = std::env::var("CHESS_PGN") {
         match Game::from_pgn(&pgn) {
             Ok(g) => app.load_game(g, "PGN"),
@@ -1263,6 +1669,10 @@ async fn main() {
         }
     }
     app.selected = std::env::var("CHESS_SELECT").ok().and_then(|s| position::parse_square(&s));
+    // Debug aid: CHESS_VIEW_PLY=n shows the position after n moves (browsing).
+    if let Some(ply) = std::env::var("CHESS_VIEW_PLY").ok().and_then(|v| v.parse().ok()) {
+        app.view_at(ply);
+    }
 
     let mut frame = 0;
     loop {
@@ -1271,6 +1681,7 @@ async fn main() {
         app.handle_shortcuts();
         app.handle_board_input(&l);
         app.update_bot();
+        app.update_match();
         app.update_analysis();
         app.draw_eval_bar(&l);
         app.draw_board(&l);
@@ -1278,7 +1689,7 @@ async fn main() {
         frame += 1;
         if let Some(path) = &screenshot {
             // Give the engine a moment so the bar shows a real evaluation.
-            if frame >= 5 && get_time() > 2.5 {
+            if frame >= 5 && get_time() > screenshot_after {
                 get_screen_data().export_png(path);
                 break;
             }

@@ -14,6 +14,9 @@ pub enum Outcome {
     InsufficientMaterial,
     /// The other side resigned.
     Resignation { winner: Color },
+    /// 50 moves without a capture or pawn move. Only applied in bot matches
+    /// (`apply_fifty_move_rule`); the app otherwise has no 50-move rule.
+    FiftyMoveRule,
 }
 
 impl Outcome {
@@ -32,6 +35,7 @@ impl Outcome {
             Outcome::ThreefoldRepetition => "Draw by threefold repetition".into(),
             Outcome::InsufficientMaterial => "Draw by insufficient material".into(),
             Outcome::Resignation { winner } => format!("{} resigned - {} wins", winner.opposite().name(), winner.name()),
+            Outcome::FiftyMoveRule => "Draw by the 50-move rule".into(),
         }
     }
 }
@@ -113,10 +117,6 @@ impl Game {
         &self.sans
     }
 
-    pub fn last_move(&self) -> Option<Move> {
-        self.moves.last().copied()
-    }
-
     pub fn outcome(&self) -> Option<Outcome> {
         self.outcome
     }
@@ -147,14 +147,30 @@ impl Game {
         let m = self.moves.pop()?;
         self.sans.pop();
         self.keys.pop();
-        let mut pos = self.start;
-        for &mv in &self.moves {
-            pos.make_move(mv);
-        }
+        let pos = self.position_at(self.moves.len());
         self.position = pos;
         self.legal = pos.legal_moves();
         self.update_outcome();
         Some(m)
+    }
+
+    /// The position after the first `ply` moves.
+    pub fn position_at(&self, ply: usize) -> Position {
+        let mut pos = self.start;
+        for &m in &self.moves[..ply.min(self.moves.len())] {
+            pos.make_move(m);
+        }
+        pos
+    }
+
+    /// End the game as a draw if 50 moves have passed without a capture or pawn move.
+    /// Bot matches use this so engines can't shuffle forever. Returns true if it ended the game.
+    pub fn apply_fifty_move_rule(&mut self) -> bool {
+        if self.outcome.is_none() && self.position.halfmove_clock >= 100 {
+            self.outcome = Some(Outcome::FiftyMoveRule);
+            return true;
+        }
+        false
     }
 
     /// `color` resigns. Does nothing if the game is already over.
@@ -445,6 +461,21 @@ mod tests {
         while game.undo().is_some() {}
         assert_eq!(game.position(), &Position::default());
         assert!(game.undo().is_none());
+    }
+
+    #[test]
+    fn position_at_and_fifty_move_rule() {
+        let mut game = Game::new();
+        play_all(&mut game, "Nf3 Nf6 Ng1 Ng8 Nc3");
+        assert_eq!(game.position_at(0), Position::default());
+        assert_eq!(game.position_at(4).to_fen(), Position::default().to_fen().replace(" 0 1", " 4 3"));
+        assert_eq!(&game.position_at(99), game.position());
+        assert!(!game.apply_fifty_move_rule());
+        let mut game = Game::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 99 80").unwrap();
+        play_all(&mut game, "Ra2");
+        assert!(game.apply_fifty_move_rule());
+        assert_eq!(game.outcome(), Some(Outcome::FiftyMoveRule));
+        assert_eq!(game.result(), "1/2-1/2");
     }
 
     #[test]

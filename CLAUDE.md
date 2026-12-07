@@ -21,7 +21,7 @@ There is no lint config. Keep `cargo build --release` free of warnings.
 
 ### Verifying UI changes without a screen
 
-Screen capture is not available from the terminal, so the app has debug env vars that render a frame to PNG and exit (after ~2.5 s, so the eval bar has a result):
+Screen capture is not available from the terminal, so the app has debug env vars that render a frame to PNG and exit. By default this happens after ~2.5 s, so the eval bar has a result:
 
 ```sh
 CHESS_SCREENSHOT=/tmp/out.png \
@@ -30,15 +30,24 @@ CHESS_SELECT=f3 \                        # optional: select a square (shows move
 CHESS_SETTINGS="pieces=merida;board=blue;eval_bar=false" \  # optional: override settings, not saved
 CHESS_SHOW_SETTINGS=1 \                  # optional: open the settings panel
 CHESS_SHOW_BOT=1 \                       # optional: open the Play vs bot panel
-CHESS_BOT=1 \                            # optional: start a bot game with the saved bot settings (don't combine with CHESS_PGN)
+CHESS_BOT=1 \                            # optional: start a bot game (don't combine with CHESS_PGN)
+CHESS_MATCH=1 \                          # optional: start a bot match (don't combine with CHESS_PGN)
+CHESS_VIEW_PLY=3 \                       # optional: browse to the position after 3 moves
+CHESS_SCREENSHOT_AFTER=12 \              # optional: seconds before the screenshot (default 2.5), e.g. to let a match play
 ./target/release/chess
 ```
 
-`CHESS_STOCKFISH=none` forces the built-in engine; `CHESS_STOCKFISH=/path` picks a specific binary.
+`CHESS_BOT`, `CHESS_MATCH` and `CHESS_SHOW_BOT` use the saved bot choices. Set them with `CHESS_SETTINGS`:
+- Games against the bot: `bot_level=800;bot_side=black;bot_eval=true`.
+- Matches: `bot_mode=match;match_a=300;match_b=max;match_games=4`.
+
+Levels are a rating or `max`.
+
+`CHESS_STOCKFISH=none` forces the built-in engine, for the eval bar and the bot alike. `CHESS_STOCKFISH=/path` picks a specific binary.
 
 ## Architecture
 
-Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.rs` depend on macroquad. Everything ships as one binary crate; the piece SVGs are embedded with `include_bytes!`.
+Rules, engine and bot code are plain Rust; only `main.rs`, `pieces.rs` and `settings.rs` depend on macroquad. Everything ships as one binary crate; the piece SVGs are embedded with `include_bytes!`.
 
 **Rules layer (`position.rs` → `notation.rs` → `game.rs`).**
 - `Position` is a `Copy` mailbox board (`[Option<Piece>; 64]`, square = `rank*8 + file`, a1 = 0). Moves are applied copy-make style: `make_move` mutates a copy, and nothing is ever unmade.
@@ -46,8 +55,13 @@ Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.
 - `king_sq` caches both king squares and must stay in sync with `board`. `from_fen` and `make_move` maintain it. Any code that edits `board` directly (tests, null moves) must keep it valid.
 - `generate(out, noisy_only)` produces pseudo-legal moves. `play_if_legal` does the legality check. `legal_moves()` combines the two.
 - Move generation is verified by perft tests against published node counts. Run them after touching movegen or `make_move`.
-- `Game` owns the history: start position, moves, SAN strings, cached legal moves and repetition keys. It decides the outcome: checkmate, stalemate, threefold repetition (automatic) or insufficient material.
-- There is deliberately **no 50-move rule**. `halfmove_clock` is only tracked for FEN and for limiting repetition scans.
+- `Game` owns the history: start position, moves, SAN strings, cached legal moves and repetition keys. It decides the outcome: checkmate, stalemate, threefold repetition (automatic) or insufficient material. Two outcomes are set from outside:
+  - Resignation, by `resign()`.
+  - The 50-move rule, by `apply_fifty_move_rule()`.
+
+  `undo()` replays the moves from the start (`position_at`) and recomputes the outcome, which clears either.
+- There is deliberately **no 50-move rule** in normal play. `halfmove_clock` is tracked for FEN and for limiting repetition scans.
+- The one exception is bot matches: they call `apply_fifty_move_rule()` every frame (`Outcome::FiftyMoveRule`), so engines can't shuffle forever.
 - PGN import/export lives in `Game`. SAN parsing (`notation::parse_move`) is lenient and also accepts UCI strings.
 
 **Engines.** Both produce `engine::Analysis`, whose `Score` (`Cp` / `Mate`) is always **from White's point of view**.
@@ -68,16 +82,38 @@ Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.
   - Ratings inside Stockfish's `UCI_Elo` range (read from its `option` line; 1320–3190): Stockfish's limiter.
   - Anything lower, and every level when Stockfish is missing: the built-in engine. `Searcher::score_moves` scores each move with a shallow search, then the bot does a softmax pick plus an occasional random move. The `STYLE_ANCHORS` table sets how much randomness and depth each rating gets.
   - Without Stockfish, ratings from 2000 up play the built-in engine's best move.
-- These ratings are not calibrated against humans. `bot_ladder` only checks that each level beats the one below it. `bot_seam` checks that built-in 1300 scores a little under Stockfish's 1320, so the slider has no jump where Stockfish takes over. Re-run both after changing `STYLE_ANCHORS` or the eval.
-- Bot games live in `App::bot_game`.
-  - Board input is blocked on the bot's turn (`human_to_move`).
+  - Think times are the `STOCKFISH_*_TIME` / `BUILTIN_MAX_TIME` constants. The bots move as soon as they have a move; there are no clocks and no artificial delay.
+- There is no `rand` dependency; `bot.rs` has a small xorshift `Rng`.
+- These ratings are not calibrated against humans. `bot_ladder` only checks that each level beats the one below it. `bot_seam` checks that built-in 1300 plays about evenly with Stockfish's 1320 (8.5/16 when tuned), so the slider has no jump where Stockfish takes over. Re-run both after changing `STYLE_ANCHORS` or the eval.
+- Bot games live in `App::bot_game`, and bot-vs-bot matches in `App::bot_match`; only one is active at a time.
+  - `App::bot` (the engine thread) is created lazily when the Play vs bot panel first opens, so Stockfish has started by the time the game does.
+  - Board input is blocked on the bot's turn (`human_to_move`), and always in a match.
+  - Loading a FEN/PGN calls `leave_bot_game()` and `leave_match()`.
+- `BotMatch` plays `games_total` games between bots A and B.
+  - A has White in games 1, 3, 5…
+  - One `Bot` thread plays both sides; each request carries the level of the side to move.
+  - `update_match` scores a finished game, waits `MATCH_PAUSE` seconds, moves it to `finished` and starts the next. The game in progress is always `App::game`.
   - `eval_hidden()` hides the bar and the eval and stops the analyzer until the game ends.
   - `Game::undo` / `Game::resign` / `Outcome::Resignation` support takeback and resignation.
 
-**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_bot → update_analysis → draw_eval_bar → draw_board → draw_panel`.
+**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_bot → update_match → update_analysis → draw_eval_bar → draw_board → draw_panel`.
 - All layout constants are in a 1112×760 design space. `Layout` scales and centres them to the real window, and widgets take design coordinates. Coordinates are logical pixels; macroquad applies the Retina scale itself.
 - Buttons report clicks from the draw call (`button()`, `clicked()`, `toggle_row()`). Input handling and drawing are interleaved on purpose.
-- The analyzer is re-targeted whenever `game.position()` differs from `analyzed`. Results are shown only if `analysis.position` equals the current position.
+- **Browsing.** The board shows `shown_game()` at `shown_ply()`, not necessarily `App::game`'s latest position.
+  - `view_game` picks a finished match game; `view_ply: None` means "latest".
+  - `is_live()` means both are `None`. Board input only works when live.
+  - Drawing, the eval and Copy FEN/PGN all use the `shown_*` helpers, so use them, not `self.game`, for anything about what is on screen.
+  - Keys: ← → step, Home/End jump, ↑ ↓ switch match games. Clicking a move in the list also jumps to it.
+  - While browsing, the game in progress keeps going. `reset_interaction()` returns to live.
+- The analyzer is re-targeted whenever the shown position differs from `analyzed`, with the shown game's moves up to that point. Results are shown only if `analysis.position` equals the shown position.
+- The side panel shows one of three views: the game panel, settings (`show_settings`) or bot setup (`show_bot_setup`).
+- The bot setup panel has a mode switch (`settings.bot_match_mode`): you vs bot (`draw_play_setup`) or bot vs bot (`draw_match_setup`).
+- The game panel's buttons depend on the mode:
+  - Free play: New game / Flip / Paste / Play vs bot.
+  - Bot game in progress: Takeback / Resign.
+  - Bot game over: Rematch / New bot game.
+  - Match: Prev / Next game plus Stop match. Once it is over, New match / Leave match.
+- Resign needs a second click within 3 s (`resign_armed_at`).
 
 **Pieces and settings.**
 - `pieces.rs` parses each SVG set with usvg on first use.
@@ -85,7 +121,7 @@ Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.
 - `PieceArt` lives in a `RefCell` on `App` because textures are created lazily inside `&self` draw methods.
 - The `"glyphs"` set draws Unicode chess symbols from a system font (Apple Symbols). It is also the fallback whenever an SVG set fails.
 - Embedded SVG order is white P N B R Q K, then black. Adding a set means adding a folder under `assets/pieces/<id>/` with the 12 `wP.svg…bK.svg` files, a `PIECE_SETS` entry, and a line in `assets/pieces/LICENSES.md`.
-- `settings.rs` persists `key=value` lines to `~/Library/Application Support/Chess/settings.txt`. Piece sets are saved by `id` and board themes by name, so reordering the arrays does not break saved settings.
+- `settings.rs` persists `key=value` lines to `~/Library/Application Support/Chess/settings.txt`. Piece sets are saved by `id` and board themes by name, so reordering the arrays does not break saved settings. The last bot choices (`bot_level`, `bot_side`, `bot_eval`, `bot_mode`, `match_a`, `match_b`, `match_games`) are saved when a game or match starts.
 
 ## Constraints
 

@@ -43,6 +43,12 @@ pub struct Settings {
     pub bot_level: Level,
     pub bot_side: SideChoice,
     pub bot_show_eval: bool,
+    /// The bot panel is in bot-vs-bot mode.
+    pub bot_match_mode: bool,
+    /// Bot match: the bot that has White in game 1, its opponent, and the number of games.
+    pub match_a: Level,
+    pub match_b: Level,
+    pub match_games: usize,
 }
 
 impl Default for Settings {
@@ -58,6 +64,10 @@ impl Default for Settings {
             bot_level: Level::Rating(1200),
             bot_side: SideChoice::White,
             bot_show_eval: false,
+            bot_match_mode: false,
+            match_a: Level::Rating(1200),
+            match_b: Level::Rating(2000),
+            match_games: 1,
         }
     }
 }
@@ -97,6 +107,14 @@ impl Settings {
                 "bot_level" => s.bot_level = Level::parse(value).unwrap_or(s.bot_level),
                 "bot_side" => s.bot_side = SideChoice::parse(value).unwrap_or(s.bot_side),
                 "bot_eval" => s.bot_show_eval = flag,
+                "bot_mode" => s.bot_match_mode = value == "match",
+                "match_a" => s.match_a = Level::parse(value).unwrap_or(s.match_a),
+                "match_b" => s.match_b = Level::parse(value).unwrap_or(s.match_b),
+                "match_games" => {
+                    if let Ok(n) = value.parse::<usize>() {
+                        s.match_games = n.clamp(1, 100);
+                    }
+                }
                 _ => {}
             }
         }
@@ -105,7 +123,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         format!(
-            "pieces={}\nboard={}\nlegal_moves={}\nlast_move={}\ncoordinates={}\neval_bar={}\nengine={}\nbot_level={}\nbot_side={}\nbot_eval={}\n",
+            "pieces={}\nboard={}\nlegal_moves={}\nlast_move={}\ncoordinates={}\neval_bar={}\nengine={}\nbot_level={}\nbot_side={}\nbot_eval={}\nbot_mode={}\nmatch_a={}\nmatch_b={}\nmatch_games={}\n",
             PIECE_SETS[self.piece_set].id,
             self.theme().name.to_lowercase(),
             self.show_legal_moves,
@@ -116,6 +134,10 @@ impl Settings {
             self.bot_level.key(),
             self.bot_side.key(),
             self.bot_show_eval,
+            if self.bot_match_mode { "match" } else { "play" },
+            self.match_a.key(),
+            self.match_b.key(),
+            self.match_games,
         )
     }
 
@@ -149,6 +171,10 @@ mod tests {
             bot_level: Level::Max,
             bot_side: SideChoice::Random,
             bot_show_eval: true,
+            bot_match_mode: true,
+            match_a: Level::Rating(300),
+            match_b: Level::Max,
+            match_games: 10,
         };
         assert_eq!(Settings::parse(&s.serialize()), s);
         let s = Settings { bot_level: Level::Rating(700), bot_side: SideChoice::Black, ..Settings::default() };
