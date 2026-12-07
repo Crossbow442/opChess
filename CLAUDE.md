@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```sh
+cargo run --release                      # run the app (macroquad window)
+cargo build --release
+cargo test --release                     # all tests; use --release, perft tests are slow in debug
+cargo test --release perft_kiwipete      # single test (substring match on the name)
+cargo test --release bench -- --ignored --nocapture          # engine nodes/sec + depth benchmark
+MATCH_MS=100 cargo test --release engine_match -- --ignored --nocapture  # new engine vs engine_old, 32 games
+```
+
+On this machine cargo comes from Homebrew's keg-only rustup (`/opt/homebrew/opt/rustup/bin`). Non-interactive shells may not have it on PATH, so prefix commands with `export PATH=/opt/homebrew/opt/rustup/bin:$PATH` if `cargo` is not found.
+
+There is no lint config. Keep `cargo build --release` free of warnings.
+
+### Verifying UI changes without a screen
+
+Screen capture is not available from the terminal, so the app has debug env vars that render a frame to PNG and exit (after ~2.5 s, so the eval bar has a result):
+
+```sh
+CHESS_SCREENSHOT=/tmp/out.png \
+CHESS_PGN="1. e4 e5 2. Nf3" \            # optional: load a game first
+CHESS_SELECT=f3 \                        # optional: select a square (shows move hints)
+CHESS_SETTINGS="pieces=merida;board=blue;eval_bar=false" \  # optional: override settings, not saved
+CHESS_SHOW_SETTINGS=1 \                  # optional: open the settings panel
+./target/release/chess
+```
+
+`CHESS_STOCKFISH=none` forces the built-in engine; `CHESS_STOCKFISH=/path` picks a specific binary.
+
+## Architecture
+
+Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.rs` depend on macroquad. Everything ships as one binary crate; the piece SVGs are embedded with `include_bytes!`.
+
+**Rules layer (`position.rs` → `notation.rs` → `game.rs`).**
+- `Position` is a `Copy` mailbox board (`[Option<Piece>; 64]`, square = `rank*8 + file`, a1 = 0). Moves are applied copy-make style: `make_move` mutates a copy, and nothing is ever unmade.
+- `Move` is just `{from, to, promotion}`. Whether a move is castling, en passant or a capture is derived from the position (`is_castling`, `is_en_passant`, `is_capture`) rather than stored as flags.
+- `king_sq` caches both king squares and must stay in sync with `board`. `from_fen` and `make_move` maintain it. Any code that edits `board` directly (tests, null moves) must keep it valid.
+- `generate(out, noisy_only)` produces pseudo-legal moves. `play_if_legal` does the legality check. `legal_moves()` combines the two.
+- Move generation is verified by perft tests against published node counts. Run them after touching movegen or `make_move`.
+- `Game` owns the history: start position, moves, SAN strings, cached legal moves and repetition keys. It decides the outcome: checkmate, stalemate, threefold repetition (automatic) or insufficient material.
+- There is deliberately **no 50-move rule**. `halfmove_clock` is only tracked for FEN and for limiting repetition scans.
+- PGN import/export lives in `Game`. SAN parsing (`notation::parse_move`) is lenient and also accepts UCI strings.
+
+**Engines.** Both produce `engine::Analysis`, whose `Score` (`Cp` / `Mate`) is always **from White's point of view**.
+- `engine.rs`: the built-in engine. It has a tapered hand-written eval and a negamax/PVS search with a transposition table, null-move pruning, LMR and quiescence search.
+  - Repetition detection uses `Searcher.path`, which holds the game's prior Zobrist keys (from `history_keys`) plus the current search line. Nodes below the root treat a 2-fold repetition as a draw.
+  - `BuiltinAnalyzer` runs it on a background thread. A generation counter aborts stale searches.
+- `engine_old.rs` is a frozen copy of an earlier engine, compiled only for tests. It exists solely as the opponent in `engine_match`. When the engine improves meaningfully, refresh the snapshot so the match keeps measuring against the previous best.
+- `analysis.rs`: the Stockfish UCI client, plus the `Analyzer` front end the GUI uses.
+  - The Stockfish session is one thread fed by a single event channel. Stdout lines and GUI requests both arrive on it.
+  - Invariant: a new search is only sent after the previous one's `bestmove`. While switching, `current` is `None`, so info lines from an old search are never attributed to a new position.
+  - The GUI sends the full move list (`position ... moves ...`), so Stockfish can see repetitions.
+  - `Analyzer::poll()` falls back to the built-in engine if the Stockfish process dies.
+
+**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_analysis → draw_eval_bar → draw_board → draw_panel`.
+- All layout constants are in a 1112×760 design space. `Layout` scales and centres them to the real window, and widgets take design coordinates. Coordinates are logical pixels; macroquad applies the Retina scale itself.
+- Buttons report clicks from the draw call (`button()`, `clicked()`, `toggle_row()`). Input handling and drawing are interleaved on purpose.
+- The analyzer is re-targeted whenever `game.position()` differs from `analyzed`. Results are shown only if `analysis.position` equals the current position.
+
+**Pieces and settings.**
+- `pieces.rs` parses each SVG set with usvg on first use.
+- It rasterizes them with resvg into textures keyed by (set, physical pixel size rounded up to 8), so they stay sharp on HiDPI. tiny-skia output is premultiplied and must be demultiplied for macroquad.
+- `PieceArt` lives in a `RefCell` on `App` because textures are created lazily inside `&self` draw methods.
+- The `"glyphs"` set draws Unicode chess symbols from a system font (Apple Symbols). It is also the fallback whenever an SVG set fails.
+- Embedded SVG order is white P N B R Q K, then black. Adding a set means adding a folder under `assets/pieces/<id>/` with the 12 `wP.svg…bK.svg` files, a `PIECE_SETS` entry, and a line in `assets/pieces/LICENSES.md`.
+- `settings.rs` persists `key=value` lines to `~/Library/Application Support/Chess/settings.txt`. Piece sets are saved by `id` and board themes by name, so reordering the arrays does not break saved settings.
+
+## Constraints
+
+- Piece artwork must come from openly licensed sources and be credited in `assets/pieces/LICENSES.md`. Several bundled Lichess sets are CC BY-NC-SA, i.e. non-commercial only. Do not copy proprietary piece art, such as chess.com's.
+- The repo is public on GitHub (`Crossbow442/opChess`, branch `main`).
