@@ -1,4 +1,4 @@
-# opChess
+# OpenChess
 
 A fast desktop chess app written in Rust, with a live evaluation bar.
 
@@ -11,7 +11,10 @@ A fast desktop chess app written in Rust, with a live evaluation bar.
 - FEN / PGN import and export via the clipboard.
 - Evaluation bar powered by **Stockfish** (if installed) or a built-in alpha-beta engine.
 - Settings panel: 7 piece sets, 6 board color themes, display toggles, engine choice.
-  Settings are saved to `~/Library/Application Support/Chess/settings.txt`.
+  Settings are saved to `~/Library/Application Support/OpenChess/settings.txt`.
+- Opening lessons: the app walks you through an opening's main line, then teaches each
+  branch, first with arrows showing the moves and then from memory. Openings are
+  `.opening` files in the [`openings/`](openings/README.md) folder, which documents the format.
 
 ## Running
 
@@ -31,6 +34,8 @@ another binary or `CHESS_STOCKFISH=none` to use the built-in engine.
 | E | Switch between Stockfish and the built-in engine |
 | Cmd/Ctrl+V | Paste a FEN or PGN |
 | Esc | Cancel selection / close settings |
+| H | Lesson hint (practice) |
+| Enter | Start / continue a lesson |
 
 ## Code layout
 
@@ -41,6 +46,7 @@ another binary or `CHESS_STOCKFISH=none` to use the built-in engine.
 | `src/game.rs` | Game history, end-of-game rules, PGN |
 | `src/engine.rs` | Built-in engine: evaluation and search |
 | `src/analysis.rs` | Stockfish UCI client and analysis front end |
+| `src/opening.rs` | Opening files and the lesson state machine |
 | `src/pieces.rs` | Piece set rendering (SVG to textures) |
 | `src/settings.rs` | Settings and board themes |
 | `src/main.rs` | GUI (macroquad) |

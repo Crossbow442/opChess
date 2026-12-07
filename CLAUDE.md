@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+OpenChess is a desktop chess app in Rust: free play with an eval bar, bots, bot-vs-bot matches and opening lessons. The crate and binary are `openchess`. The GitHub repo is still named `opChess`.
+
 ## Commands
 
 ```sh
@@ -13,6 +15,7 @@ cargo test --release bench -- --ignored --nocapture          # engine nodes/sec 
 MATCH_MS=100 cargo test --release engine_match -- --ignored --nocapture  # new engine vs engine_old, 32 games
 BOT_GAMES=20 cargo test --release bot_ladder -- --ignored --nocapture    # each bot level vs the one below it
 BOT_SEAM=1300 cargo test --release bot_seam -- --ignored --nocapture     # built-in levels vs Stockfish's lowest UCI_Elo (slow)
+cargo test --release bundled_openings    # every openings/*.opening file loads
 ```
 
 On this machine cargo comes from Homebrew's keg-only rustup (`/opt/homebrew/opt/rustup/bin`). Non-interactive shells may not have it on PATH, so prefix commands with `export PATH=/opt/homebrew/opt/rustup/bin:$PATH` if `cargo` is not found.
@@ -34,8 +37,17 @@ CHESS_BOT=1 \                            # optional: start a bot game (don't com
 CHESS_MATCH=1 \                          # optional: start a bot match (don't combine with CHESS_PGN)
 CHESS_VIEW_PLY=3 \                       # optional: browse to the position after 3 moves
 CHESS_SCREENSHOT_AFTER=12 \              # optional: seconds before the screenshot (default 2.5), e.g. to let a match play
-./target/release/chess
+./target/release/openchess
 ```
+
+Lessons have their own debug vars. Applied in this order:
+- `CHESS_SHOW_OPENINGS=1` opens the openings list.
+- `CHESS_LESSON=<file, file stem or name>` starts a lesson, which opens on its first briefing.
+- `CHESS_LESSON_CHAPTER=n` skips to chapter n (counted from 0) and starts it.
+- `CHESS_LESSON_MOVES=n` plays the line's next n moves, for both sides.
+- `CHESS_LESSON_TRY=<move>` tries a move as the student, to show the feedback.
+
+With `CHESS_SCREENSHOT`, the lesson's next reply is held so the screenshot shows the student's turn. Since no openings ship yet, point `CHESS_OPENINGS` at a scratch folder of test `.opening` files.
 
 `CHESS_BOT`, `CHESS_MATCH` and `CHESS_SHOW_BOT` use the saved bot choices. Set them with `CHESS_SETTINGS`:
 - Games against the bot: `bot_level=800;bot_side=black;bot_eval=true`.
@@ -47,7 +59,7 @@ Levels are a rating or `max`.
 
 ## Architecture
 
-Rules, engine and bot code are plain Rust; only `main.rs`, `pieces.rs` and `settings.rs` depend on macroquad. Everything ships as one binary crate; the piece SVGs are embedded with `include_bytes!`.
+Rules, engine, bot and lesson code are plain Rust; only `main.rs`, `pieces.rs` and `settings.rs` depend on macroquad. Everything ships as one binary crate. The piece SVGs are embedded with `include_bytes!`. Openings are the exception: they are read at runtime from the `openings/` folder.
 
 **Rules layer (`position.rs` → `notation.rs` → `game.rs`).**
 - `Position` is a `Copy` mailbox board (`[Option<Piece>; 64]`, square = `rank*8 + file`, a1 = 0). Moves are applied copy-make style: `make_move` mutates a copy, and nothing is ever unmade.
@@ -96,7 +108,28 @@ Rules, engine and bot code are plain Rust; only `main.rs`, `pieces.rs` and `sett
   - `eval_hidden()` hides the bar and the eval and stops the analyzer until the game ends.
   - `Game::undo` / `Game::resign` / `Outcome::Resignation` support takeback and resignation.
 
-**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_bot → update_match → update_analysis → draw_eval_bar → draw_board → draw_panel`.
+**Opening lessons (`opening.rs`).** No openings ship yet; the system is ready for `.opening` files. `openings/README.md` is the format reference for authors, so keep it in sync with the parser.
+- Format: JSON with a `.opening` extension, parsed with `serde_json::Value` by hand rather than serde derive, so every error names its place ("move 3 of branch \"X\": illegal move"). Unknown fields are errors, to catch typos. `format` is a version number (`FORMAT_VERSION`); bump it only for incompatible changes.
+- Structure: a `main` line plus `branches`. A branch splits from the main line or from an earlier branch (`parent`), after `at` half-moves of it (default: all of them). Moves are SAN or UCI, checked against the rules at load time, and may carry `say`, `arrows` and `marks`.
+- `Opening::lines[0]` is the main line, possibly empty. Every `Line` stores its full move sequence from the start position, plus `branch_ply`, the point where it leaves its parent.
+- `Lesson` is a plain state machine with no GUI and no clock.
+  - Chapters run in this order: the main line guided, then each branch guided from its `branch_ply`, then the same branch practised from move 1. With no branches, the main line is practised once instead.
+  - Each chapter goes Briefing → Playing → Done.
+  - `try_move` judges the student's move. A wrong move is never played. `Verdict::OtherLine` reports when the move belongs to another line of the opening.
+  - Practice hints come in two levels: the piece, then the move. The first level is shown automatically after 2 wrong tries.
+- Folder discovery (`find_dir`):
+  1. `$CHESS_OPENINGS`.
+  2. Otherwise `openings/` beside the executable or up to 3 levels above it. `target/release` → the repo root.
+  3. Or `Resources/openings` inside a macOS `.app` bundle.
+
+  The folder is re-read whenever the Openings list opens or Reload is pressed. Broken files appear in the list in red with their error.
+- In the GUI, `App::lesson` is one more mode, alongside `bot_game` and `bot_match`. Starting any of them leaves the others, and `load_game` leaves all three.
+  - Board moves go through `play_user_move`. In a lesson they reach `App::game` only when `Lesson::try_move` says `Correct`.
+  - `update_lesson` plays the other side's move `LESSON_REPLY_DELAY` seconds later.
+  - The eval bar is hidden during lessons (`eval_hidden`).
+  - Arrows, marks and hint squares come from `lesson_annotations()` and are drawn only while live.
+
+**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_bot → update_match → update_lesson → update_analysis → draw_eval_bar → draw_board → draw_panel`.
 - All layout constants are in a 1112×760 design space. `Layout` scales and centres them to the real window, and widgets take design coordinates. Coordinates are logical pixels; macroquad applies the Retina scale itself.
 - Buttons report clicks from the draw call (`button()`, `clicked()`, `toggle_row()`). Input handling and drawing are interleaved on purpose.
 - **Browsing.** The board shows `shown_game()` at `shown_ply()`, not necessarily `App::game`'s latest position.
@@ -106,10 +139,11 @@ Rules, engine and bot code are plain Rust; only `main.rs`, `pieces.rs` and `sett
   - Keys: ← → step, Home/End jump, ↑ ↓ switch match games. Clicking a move in the list also jumps to it.
   - While browsing, the game in progress keeps going. `reset_interaction()` returns to live.
 - The analyzer is re-targeted whenever the shown position differs from `analyzed`, with the shown game's moves up to that point. Results are shown only if `analysis.position` equals the shown position.
-- The side panel shows one of three views: the game panel, settings (`show_settings`) or bot setup (`show_bot_setup`).
+- The side panel shows one of five views, checked in this order: settings (`show_settings`), bot setup (`show_bot_setup`), the openings list (`show_openings`), the lesson panel (whenever `lesson` is set) or the game panel.
+- Long panel text goes through `wrap()` / `paragraph()`. Lesson text is cut off with "..." to fit the space it has, so it never overlaps the buttons.
 - The bot setup panel has a mode switch (`settings.bot_match_mode`): you vs bot (`draw_play_setup`) or bot vs bot (`draw_match_setup`).
 - The game panel's buttons depend on the mode:
-  - Free play: New game / Flip / Paste / Play vs bot.
+  - Free play: New game / Flip / Paste / Play vs bot / Learn openings.
   - Bot game in progress: Takeback / Resign.
   - Bot game over: Rematch / New bot game.
   - Match: Prev / Next game plus Stop match. Once it is over, New match / Leave match.
@@ -121,7 +155,7 @@ Rules, engine and bot code are plain Rust; only `main.rs`, `pieces.rs` and `sett
 - `PieceArt` lives in a `RefCell` on `App` because textures are created lazily inside `&self` draw methods.
 - The `"glyphs"` set draws Unicode chess symbols from a system font (Apple Symbols). It is also the fallback whenever an SVG set fails.
 - Embedded SVG order is white P N B R Q K, then black. Adding a set means adding a folder under `assets/pieces/<id>/` with the 12 `wP.svg…bK.svg` files, a `PIECE_SETS` entry, and a line in `assets/pieces/LICENSES.md`.
-- `settings.rs` persists `key=value` lines to `~/Library/Application Support/Chess/settings.txt`. Piece sets are saved by `id` and board themes by name, so reordering the arrays does not break saved settings. The last bot choices (`bot_level`, `bot_side`, `bot_eval`, `bot_mode`, `match_a`, `match_b`, `match_games`) are saved when a game or match starts.
+- `settings.rs` persists `key=value` lines to `~/Library/Application Support/OpenChess/settings.txt`. If that file is missing, it reads the pre-rename `.../Chess/settings.txt`. The `CHESS_*` env var names were kept through the rename. Piece sets are saved by `id` and board themes by name, so reordering the arrays does not break saved settings. The last bot choices (`bot_level`, `bot_side`, `bot_eval`, `bot_mode`, `match_a`, `match_b`, `match_games`) are saved when a game or match starts.
 
 ## Constraints
 

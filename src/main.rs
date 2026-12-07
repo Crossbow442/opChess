@@ -5,6 +5,7 @@ mod engine;
 mod engine_old;
 mod game;
 mod notation;
+mod opening;
 mod pieces;
 mod position;
 mod settings;
@@ -17,6 +18,7 @@ use macroquad::prelude::*;
 use analysis::Analyzer;
 use bot::{Bot, Level, SideChoice};
 use game::{Game, Outcome};
+use opening::{Lesson, Mode, Phase, Verdict};
 use pieces::{PIECE_SETS, PieceArt};
 use position::{Color as Side, Kind, Move, Piece, Position, Square, file_of, rank_of, sq};
 use settings::{BOARD_THEMES, Settings};
@@ -44,10 +46,19 @@ const BUTTON: Color = Color::new(0.30, 0.31, 0.36, 1.0);
 const BUTTON_HOVER: Color = Color::new(0.38, 0.39, 0.45, 1.0);
 const ACCENT: Color = Color::new(0.35, 0.75, 0.95, 1.0);
 const ERROR: Color = Color::new(0.95, 0.45, 0.45, 1.0);
+const GOOD: Color = Color::new(0.45, 0.85, 0.5, 1.0);
+/// Lessons: the arrow for the move to play, the author's own arrows, marked squares,
+/// and the square of the piece to move (a practice hint).
+const ARROW_MOVE: Color = Color::new(0.2, 0.72, 0.32, 0.82);
+const ARROW_NOTE: Color = Color::new(1.0, 0.6, 0.1, 0.82);
+const MARK: Color = Color::new(0.92, 0.32, 0.22, 0.5);
+const HINT_SQUARE: Color = Color::new(0.2, 0.72, 0.32, 0.5);
+/// Seconds before the lesson plays the other side's move.
+const LESSON_REPLY_DELAY: f64 = 0.6;
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "Chess".to_owned(),
+        window_title: "OpenChess".to_owned(),
         window_width: DESIGN_W as i32,
         window_height: DESIGN_H as i32,
         high_dpi: true,
@@ -159,10 +170,17 @@ impl BotMatch {
         let (white, black) = self.levels(game);
         g.set_tag("Event", "Bot match");
         g.set_tag("Round", &(game + 1).to_string());
-        g.set_tag("White", &format!("opChess bot ({})", white.label()));
-        g.set_tag("Black", &format!("opChess bot ({})", black.label()));
+        g.set_tag("White", &format!("OpenChess bot ({})", white.label()));
+        g.set_tag("Black", &format!("OpenChess bot ({})", black.label()));
         g
     }
+}
+
+/// Lesson highlights for the board: tinted squares (under the pieces) and arrows (over them).
+#[derive(Default)]
+struct Annotations {
+    squares: Vec<(Square, Color)>,
+    arrows: Vec<(Square, Square, Color)>,
 }
 
 struct Message {
@@ -211,6 +229,19 @@ struct App {
     slider_drag: Option<u8>,
     /// When Resign was first clicked; a second click within a few seconds confirms.
     resign_armed_at: Option<f64>,
+    /// The openings list is open in the side panel.
+    show_openings: bool,
+    /// The openings folder and what was found in it (re-read whenever the list opens).
+    library_dir: Option<std::path::PathBuf>,
+    library: Result<Vec<opening::Entry>, String>,
+    openings_scroll: usize,
+    /// A broken opening file whose error is shown under the list.
+    openings_detail: Option<usize>,
+    lesson: Option<Lesson>,
+    /// The lesson plays the other side's move no earlier than this.
+    lesson_reply_at: f64,
+    /// What the lesson said about the student's last try: (text, is_error).
+    lesson_feedback: Option<(String, bool)>,
 }
 
 impl App {
@@ -244,6 +275,14 @@ impl App {
             view_ply: None,
             slider_drag: None,
             resign_armed_at: None,
+            show_openings: false,
+            library_dir: None,
+            library: Ok(Vec::new()),
+            openings_scroll: 0,
+            openings_detail: None,
+            lesson: None,
+            lesson_reply_at: 0.0,
+            lesson_feedback: None,
         }
     }
 
@@ -261,6 +300,7 @@ impl App {
     fn load_game(&mut self, game: Game, what: &str) {
         self.leave_bot_game();
         self.leave_match();
+        self.leave_lesson();
         let n = game.moves().len();
         self.game = game;
         self.reset_interaction();
@@ -300,9 +340,12 @@ impl App {
             && self.game.position().piece_at(s).is_some_and(|p| p.color == self.game.position().side_to_move)
     }
 
-    /// False while it is the bot's turn, and always in a bot match.
+    /// False while it is the bot's turn, always in a bot match, and in a lesson unless the
+    /// lesson is waiting for the student's move.
     fn human_to_move(&self) -> bool {
-        self.bot_match.is_none() && self.bot_game.as_ref().is_none_or(|b| b.human == self.game.position().side_to_move)
+        self.bot_match.is_none()
+            && self.bot_game.as_ref().is_none_or(|b| b.human == self.game.position().side_to_move)
+            && self.lesson.as_ref().is_none_or(|ls| ls.student_turn())
     }
 
     // ------------------------------------------------------------ browsing
@@ -383,6 +426,7 @@ impl App {
 
     fn start_match(&mut self) {
         self.leave_bot_game();
+        self.leave_lesson();
         self.bot.get_or_insert_with(Bot::new).cancel();
         let m = BotMatch {
             a: self.settings.match_a,
@@ -476,15 +520,17 @@ impl App {
         self.bot.get_or_insert_with(Bot::new);
         self.show_bot_setup = true;
         self.show_settings = false;
+        self.show_openings = false;
     }
 
     fn start_bot_game(&mut self) {
         self.leave_match();
+        self.leave_lesson();
         let level = self.settings.bot_level;
         let human = self.settings.bot_side.resolve();
         self.bot.get_or_insert_with(Bot::new).cancel();
         let mut game = Game::new();
-        let bot_name = format!("opChess bot ({})", level.label());
+        let bot_name = format!("OpenChess bot ({})", level.label());
         game.set_tag("Event", "Game vs bot");
         let (white, black) = if human == Side::White { ("You", bot_name.as_str()) } else { (bot_name.as_str(), "You") };
         game.set_tag("White", white);
@@ -565,12 +611,153 @@ impl App {
         self.notify("Move taken back", false);
     }
 
-    /// The evaluation is hidden while a bot game that asked for it is still going.
+    /// The evaluation is hidden while a bot game that asked for it is still going, and in lessons.
     fn eval_hidden(&self) -> bool {
-        self.bot_game.as_ref().is_some_and(|b| !b.show_eval) && !self.game.is_over()
+        (self.bot_game.as_ref().is_some_and(|b| !b.show_eval) && !self.game.is_over()) || self.lesson.is_some()
+    }
+
+    // ------------------------------------------------------------ opening lessons
+
+    /// Show the openings list, re-reading the folder so edited files show up.
+    fn open_openings(&mut self) {
+        self.reload_openings();
+        self.show_openings = true;
+        self.show_settings = false;
+        self.show_bot_setup = false;
+    }
+
+    fn reload_openings(&mut self) {
+        self.library_dir = opening::find_dir();
+        self.library = match &self.library_dir {
+            Some(dir) => opening::load_dir(dir),
+            None => Ok(Vec::new()),
+        };
+        self.openings_detail = None;
+    }
+
+    /// Start a lesson on the `index`th entry of the openings list (if it loaded).
+    fn start_lesson(&mut self, index: usize) {
+        let Some(Ok(o)) = self.library.as_ref().ok().and_then(|l| l.get(index)).map(|e| e.opening.clone()) else {
+            return;
+        };
+        self.leave_bot_game();
+        self.leave_match();
+        self.flipped = o.side == Side::Black;
+        self.lesson = Some(Lesson::new(o));
+        self.lesson_show_board();
+        self.show_openings = false;
+        self.show_settings = false;
+        self.show_bot_setup = false;
+    }
+
+    /// Put the lesson's start position on the board, ready for the current chapter's briefing.
+    fn lesson_show_board(&mut self) {
+        let Some(ls) = &self.lesson else { return };
+        let mut game = Game::from_position(ls.opening.start);
+        game.set_tag("Event", &format!("Opening lesson: {}", ls.opening.name));
+        self.game = game;
+        self.lesson_feedback = None;
+        self.reset_interaction();
+        self.history_key = None;
+    }
+
+    /// Briefing -> play the chapter; chapter done -> next chapter's briefing.
+    fn lesson_continue(&mut self) {
+        let Some(ls) = &mut self.lesson else { return };
+        match ls.phase {
+            Phase::Briefing => {
+                let setup = ls.begin();
+                self.lesson_show_board();
+                for m in setup {
+                    if let Err(e) = self.game.play(m) {
+                        self.notify(format!("Lesson: {e}"), true);
+                    }
+                }
+                self.lesson_reply_at = get_time() + LESSON_REPLY_DELAY;
+            }
+            Phase::Done if !ls.is_last_chapter() => {
+                ls.next_chapter();
+                self.lesson_show_board();
+            }
+            Phase::Done => {}
+            Phase::Playing => {}
+        }
+    }
+
+    fn lesson_restart_chapter(&mut self) {
+        if let Some(ls) = &mut self.lesson {
+            ls.restart_chapter();
+            self.lesson_show_board();
+        }
+    }
+
+    fn lesson_restart(&mut self) {
+        if let Some(ls) = &mut self.lesson {
+            ls.restart();
+            self.lesson_show_board();
+        }
+    }
+
+    /// Back to free play, keeping the position on the board.
+    fn leave_lesson(&mut self) {
+        self.lesson = None;
+        self.lesson_feedback = None;
+    }
+
+    /// The student moved on the board: play it if it is the line's move, otherwise say why not.
+    fn lesson_move(&mut self, m: Move) {
+        let Some(ls) = &mut self.lesson else { return };
+        let side = ls.opening.side.name();
+        let mode = ls.current().mode;
+        let expected = ls.expected().map(|s| s.san.clone()).unwrap_or_default();
+        let feedback = match ls.try_move(m) {
+            Verdict::Correct => {
+                if let Err(e) = self.game.play(m) {
+                    self.notify(format!("Lesson: {e}"), true);
+                }
+                self.lesson_reply_at = get_time() + LESSON_REPLY_DELAY;
+                (if mode == Mode::Practice { "Correct!".to_string() } else { String::new() }, false)
+            }
+            Verdict::OtherLine(i) => {
+                let what = if i == 0 { "the main line's move".to_string() } else { format!("the {} move", ls.opening.lines[i].name) };
+                (format!("That's {what}. Here we're learning a different move for {side}."), true)
+            }
+            Verdict::Wrong if mode == Mode::Guided => (format!("Not quite - play {expected}, shown by the green arrow."), true),
+            Verdict::Wrong => ("That's not the book move. Try again.".to_string(), true),
+        };
+        self.lesson_feedback = (!feedback.0.is_empty()).then_some(feedback);
+    }
+
+    /// Play the lesson's reply once the student has had a moment to see their own move.
+    fn update_lesson(&mut self) {
+        let Some(ls) = &mut self.lesson else { return };
+        if ls.phase != Phase::Playing || ls.student_turn() || get_time() < self.lesson_reply_at {
+            return;
+        }
+        if let Some(m) = ls.opponent_move() {
+            if let Err(e) = self.game.play(m) {
+                self.notify(format!("Lesson: {e}"), true);
+            }
+            self.lesson_reply_at = get_time() + LESSON_REPLY_DELAY;
+        }
+    }
+
+    fn lesson_hint(&mut self) {
+        if let Some(ls) = &mut self.lesson {
+            ls.more_hint();
+        }
     }
 
     // ------------------------------------------------------------ input
+
+    /// A move made on the board. In a lesson it is only played if it is the line's move.
+    fn play_user_move(&mut self, m: Move) {
+        if self.lesson.is_some() {
+            self.lesson_move(m);
+        } else if let Err(e) = self.game.play(m) {
+            self.notify(e, true);
+        }
+    }
 
     fn try_move(&mut self, from: Square, to: Square) {
         let candidates: Vec<Move> = self.moves_from(from).filter(|m| m.to == to).collect();
@@ -579,9 +766,7 @@ impl App {
             [m] => {
                 let m = *m;
                 self.selected = None;
-                if let Err(e) = self.game.play(m) {
-                    self.notify(e, true);
-                }
+                self.play_user_move(m);
             }
             _ => {
                 // Several moves between the same squares means a promotion: ask which piece.
@@ -612,9 +797,7 @@ impl App {
                 let choice = self.promotion_choices(l).into_iter().find(|(_, r)| r.contains(mouse.into()));
                 self.pending_promotion = None;
                 if let Some((kind, _)) = choice {
-                    if let Err(e) = self.game.play(Move { from, to, promotion: Some(kind) }) {
-                        self.notify(e, true);
-                    }
+                    self.play_user_move(Move { from, to, promotion: Some(kind) });
                 }
             }
             if is_key_pressed(KeyCode::Escape) {
@@ -667,6 +850,15 @@ impl App {
         if is_key_pressed(KeyCode::Escape) {
             self.show_settings = false;
             self.show_bot_setup = false;
+            self.show_openings = false;
+        }
+        if self.lesson.is_some() && !self.show_settings && !self.show_bot_setup && !self.show_openings {
+            if is_key_pressed(KeyCode::H) {
+                self.lesson_hint();
+            }
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+                self.lesson_continue();
+            }
         }
         if self.show_bot_setup {
             if !self.settings.bot_match_mode {
@@ -783,6 +975,11 @@ impl App {
                 draw_rectangle(r.x, r.y, r.w, r.h, LAST_MOVE);
             }
         }
+        let notes = self.lesson_annotations();
+        for &(s, color) in &notes.squares {
+            let r = self.square_rect(l, s);
+            draw_rectangle(r.x, r.y, r.w, r.h, color);
+        }
         if let Some(s) = self.selected {
             let r = self.square_rect(l, s);
             draw_rectangle(r.x, r.y, r.w, r.h, SELECTED);
@@ -839,6 +1036,10 @@ impl App {
             }
         }
 
+        for &(from, to, color) in &notes.arrows {
+            self.draw_arrow(l, from, to, color);
+        }
+
         if let (Some(s), Some(p)) = (dragged, dragged.and_then(|s| pos.piece_at(s))) {
             let _ = s;
             let (mx, my) = mouse_position();
@@ -865,6 +1066,64 @@ impl App {
                 self.draw_piece(Piece::new(side, kind), r.center().x, r.center().y, r.w * 0.92);
             }
         }
+    }
+
+    /// What the lesson highlights on the board right now.
+    fn lesson_annotations(&self) -> Annotations {
+        let mut notes = Annotations::default();
+        let Some(ls) = self.lesson.as_ref().filter(|ls| ls.phase != Phase::Briefing && self.is_live()) else {
+            return notes;
+        };
+        let mut add = |step: &opening::Step| {
+            notes.squares.extend(step.marks.iter().map(|&s| (s, MARK)));
+            notes.arrows.extend(step.arrows.iter().map(|&(a, b)| (a, b, ARROW_NOTE)));
+        };
+        match ls.expected().filter(|_| ls.student_turn()) {
+            // Guided: the move to play, with the author's notes on it.
+            Some(step) if ls.current().mode == Mode::Guided => {
+                add(step);
+                notes.arrows.push((step.mv.from, step.mv.to, ARROW_MOVE));
+            }
+            // Practice: only what was asked for, plus the notes on the move just played.
+            Some(step) => {
+                let (from, to) = (step.mv.from, step.mv.to);
+                if let Some(last) = ls.last_played() {
+                    add(last);
+                }
+                match ls.hint {
+                    0 => {}
+                    1 => notes.squares.push((from, HINT_SQUARE)),
+                    _ => notes.arrows.push((from, to, ARROW_MOVE)),
+                }
+            }
+            None => {
+                if let Some(last) = ls.last_played() {
+                    add(last);
+                }
+            }
+        }
+        notes
+    }
+
+    /// An arrow from the centre of one square to another, drawn over the pieces.
+    fn draw_arrow(&self, l: &Layout, from: Square, to: Square, color: Color) {
+        let a = self.square_rect(l, from).center();
+        let b = self.square_rect(l, to).center();
+        let len = a.distance(b);
+        if len < 1.0 {
+            return;
+        }
+        let dir = (b - a) / len;
+        let normal = vec2(-dir.y, dir.x);
+        let sq = l.len(SQUARE);
+        let (shaft, head_len, head_w) = (sq * 0.17, (sq * 0.42).min(len * 0.6), sq * 0.46);
+        // The head's tip stops a little short of the centre so it doesn't hide the target piece's middle.
+        let tip = b - dir * sq * 0.12;
+        let base = tip - dir * head_len;
+        if (base - a).dot(dir) > 0.0 {
+            draw_line(a.x, a.y, base.x, base.y, shaft, color);
+        }
+        draw_triangle(tip, base + normal * head_w / 2.0, base - normal * head_w / 2.0, color);
     }
 
     fn button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
@@ -995,6 +1254,14 @@ impl App {
         }
         if self.show_bot_setup {
             self.draw_bot_setup(l);
+            return;
+        }
+        if self.show_openings {
+            self.draw_openings(l);
+            return;
+        }
+        if self.lesson.is_some() {
+            self.draw_lesson(l);
             return;
         }
         let x = PANEL_X + 20.0;
@@ -1235,8 +1502,11 @@ impl App {
                 }
             }
             None => {
-                if self.button(l, "Play vs bot / Bot match", x, by + 156.0, inner_w, bh) {
+                if self.button(l, "Play vs bot", x, by + 156.0, bw, bh) {
                     self.open_bot_setup();
+                }
+                if self.button(l, "Learn openings", x2, by + 156.0, bw, bh) {
+                    self.open_openings();
                 }
             }
         }
@@ -1601,6 +1871,367 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------ openings and lessons
+
+    /// Split `text` into lines no wider than `width` (design units). Newlines start new lines.
+    fn wrap(&self, l: &Layout, text: &str, size: f32, width: f32) -> Vec<String> {
+        let mut lines = Vec::new();
+        for para in text.split('\n') {
+            let mut line = String::new();
+            for long_word in para.split_whitespace() {
+                // A word wider than the line (such as a file path) is broken anywhere.
+                let mut word = long_word.to_string();
+                while self.text_width(l, &word, size) > l.len(width) && word.chars().count() > 1 {
+                    let mut cut = word.chars().count() - 1;
+                    while cut > 1 && self.text_width(l, &word.chars().take(cut).collect::<String>(), size) > l.len(width) {
+                        cut -= 1;
+                    }
+                    let head: String = word.chars().take(cut).collect();
+                    if !line.is_empty() {
+                        lines.push(std::mem::take(&mut line));
+                    }
+                    lines.push(head);
+                    word = word.chars().skip(cut).collect();
+                }
+                let word = word.as_str();
+                let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+                if !line.is_empty() && self.text_width(l, &candidate, size) > l.len(width) {
+                    lines.push(std::mem::replace(&mut line, word.to_string()));
+                } else {
+                    line = candidate;
+                }
+            }
+            lines.push(line);
+        }
+        lines
+    }
+
+    /// Draw wrapped text from baseline `y`, at most `max_lines` lines (the last one cut short
+    /// with "..." if there is more). Returns the baseline after the last line.
+    #[allow(clippy::too_many_arguments)]
+    fn paragraph(&self, l: &Layout, text: &str, x: f32, y: f32, width: f32, size: f32, color: Color, max_lines: usize) -> f32 {
+        let mut lines = self.wrap(l, text, size, width);
+        if lines.len() > max_lines {
+            lines.truncate(max_lines);
+            if let Some(last) = lines.last_mut() {
+                last.push_str(" ...");
+                while last.len() > 4 && self.text_width(l, last, size) > l.len(width) {
+                    let cut = last.trim_end_matches(" ...").chars().count().saturating_sub(1);
+                    *last = last.chars().take(cut).collect::<String>() + " ...";
+                }
+            }
+        }
+        let line_h = size * 1.38;
+        for (i, line) in lines.iter().enumerate() {
+            self.text(l, line, x, y + i as f32 * line_h, size, color);
+        }
+        y + lines.len() as f32 * line_h
+    }
+
+    /// The openings list: pick an opening to learn.
+    fn draw_openings(&mut self, l: &Layout) {
+        let x = PANEL_X + 20.0;
+        let inner_w = PANEL_W - 40.0;
+
+        self.text(l, "Openings", x, 89.0, 24.0, TEXT);
+        if self.button(l, "Close", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+            self.show_openings = false;
+            return;
+        }
+        self.text(l, "Choose an opening to learn", x, 120.0, 15.0, TEXT_DIM);
+
+        let list_top = 136.0;
+        let list_h = 420.0;
+        let row_h = 60.0;
+        let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
+        draw_rectangle(list.x, list.y, list.w, list.h, Color::new(0.17, 0.175, 0.2, 1.0));
+
+        let folder = self.library_dir.as_ref().map(|d| d.display().to_string());
+        let mut clicked = None;
+        match (&self.library, &folder) {
+            (_, None) => {
+                let text = "No openings folder found.\nCreate a folder named \"openings\" next to the app (or set CHESS_OPENINGS to a folder), then press Reload.";
+                self.paragraph(l, text, x, list_top + 28.0, inner_w, 16.0, TEXT_DIM, 8);
+            }
+            (Err(e), _) => {
+                self.paragraph(l, e, x, list_top + 28.0, inner_w, 16.0, ERROR, 8);
+            }
+            (Ok(entries), Some(_)) if entries.is_empty() => {
+                self.text(l, "No openings yet", x, list_top + 30.0, 18.0, TEXT);
+                let text = "Add .opening files to the openings folder shown below and press Reload. openings/README.md explains the format.";
+                self.paragraph(l, text, x, list_top + 58.0, inner_w, 15.0, TEXT_DIM, 8);
+            }
+            (Ok(entries), Some(_)) => {
+                let visible = (list_h / row_h).floor() as usize;
+                let max_scroll = entries.len().saturating_sub(visible);
+                if list.contains(mouse_position().into()) {
+                    let wheel = mouse_wheel().1;
+                    if wheel > 0.0 {
+                        self.openings_scroll = self.openings_scroll.saturating_sub(1);
+                    } else if wheel < 0.0 {
+                        self.openings_scroll += 1;
+                    }
+                }
+                self.openings_scroll = self.openings_scroll.min(max_scroll);
+                for (i, e) in entries.iter().enumerate().skip(self.openings_scroll).take(visible) {
+                    let y = list_top + (i - self.openings_scroll) as f32 * row_h;
+                    let row = l.rect(x - 8.0, y, inner_w + 16.0, row_h);
+                    if row.contains(mouse_position().into()) {
+                        draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.06));
+                    } else if i % 2 == 1 {
+                        draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.03));
+                    }
+                    match &e.opening {
+                        Ok(o) => {
+                            let (title, detail) = (o.name.clone(), {
+                                let n = o.branch_count();
+                                let branches = if n == 1 { "1 branch".to_string() } else { format!("{n} branches") };
+                                format!("Play as {}  \u{00B7}  {branches}", o.side.name())
+                            });
+                            self.paragraph(l, &title, x, y + 25.0, inner_w, 18.0, TEXT, 1);
+                            self.paragraph(l, &detail, x, y + 47.0, inner_w, 14.0, TEXT_DIM, 1);
+                        }
+                        Err(err) => {
+                            self.paragraph(l, &e.file, x, y + 25.0, inner_w, 18.0, TEXT_DIM, 1);
+                            self.paragraph(l, err, x, y + 47.0, inner_w, 14.0, ERROR, 1);
+                        }
+                    }
+                    if self.clicked(row) {
+                        clicked = Some(i);
+                    }
+                }
+                if max_scroll > 0 {
+                    let track = l.rect(x + inner_w + 2.0, list_top + 4.0, 4.0, list_h - 8.0);
+                    let thumb_h = track.h * visible as f32 / entries.len() as f32;
+                    let thumb_y = track.y + (track.h - thumb_h) * (self.openings_scroll as f32 / max_scroll as f32);
+                    draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
+                }
+            }
+        }
+
+        // Under the list: a broken file's full error, or the folder in use.
+        let below = list_top + list_h + 22.0;
+        let detail = self.openings_detail.and_then(|i| {
+            let e = self.library.as_ref().ok()?.get(i)?;
+            Some(format!("{}: {}", e.file, e.opening.as_ref().err()?))
+        });
+        match (&detail, &folder) {
+            (Some(err), _) => {
+                self.paragraph(l, err, x, below, inner_w, 14.0, ERROR, 4);
+            }
+            (None, Some(dir)) => {
+                self.text(l, "Folder", x, below, 14.0, TEXT_DIM);
+                self.paragraph(l, dir, x, below + 20.0, inner_w, 13.0, TEXT_DIM, 3);
+            }
+            (None, None) => {}
+        }
+        if self.button(l, "Reload", x, 644.0, inner_w, 40.0) {
+            self.reload_openings();
+            let n = self.library.as_ref().map_or(0, |v| v.len());
+            self.notify(format!("Found {n} opening file{}", if n == 1 { "" } else { "s" }), false);
+        }
+
+        if let Some(i) = clicked {
+            let broken = self.library.as_ref().ok().and_then(|v| v.get(i)).is_some_and(|e| e.opening.is_err());
+            if broken {
+                self.openings_detail = Some(i);
+            } else {
+                self.start_lesson(i);
+            }
+        }
+        self.draw_message(l, x);
+    }
+
+    /// The side panel during a lesson.
+    fn draw_lesson(&mut self, l: &Layout) {
+        let Some(ls) = &self.lesson else { return };
+        let x = PANEL_X + 20.0;
+        let inner_w = PANEL_W - 40.0;
+        let o = &ls.opening;
+        let chapter = ls.current();
+        let practice = chapter.mode == Mode::Practice;
+
+        // Header: the opening, the chapter and progress through the lesson.
+        self.paragraph(l, &o.name, x, 89.0, inner_w, 24.0, TEXT, 1);
+        let mode = if practice { "Practice" } else { "Learn" };
+        self.paragraph(l, &format!("{}  \u{00B7}  {mode}", ls.chapter_title()), x, 116.0, inner_w, 15.0, ACCENT, 1);
+        let n = ls.chapters.len() as f32;
+        let gap = 4.0;
+        let seg = (inner_w - (n - 1.0) * gap) / n;
+        for i in 0..ls.chapters.len() {
+            let done = i < ls.chapter || (i == ls.chapter && ls.phase == Phase::Done);
+            let color = if done {
+                ACCENT
+            } else if i == ls.chapter {
+                Color::new(0.35, 0.75, 0.95, 0.45)
+            } else {
+                Color::new(0.36, 0.37, 0.42, 1.0)
+            };
+            let r = l.rect(x + i as f32 * (seg + gap), 128.0, seg, 5.0);
+            draw_rectangle(r.x, r.y, r.w, r.h, color);
+        }
+
+        // The body depends on the phase. Text stops above the big button (briefing and end of a
+        // part) or the feedback line (while playing).
+        let top = 166.0;
+        let fit = |y: f32, limit: f32, size: f32| (((limit - y) / (size * 1.38)).floor() as isize + 1).max(1) as usize;
+        let (brief_limit, play_limit) = (350.0, 372.0);
+        let mut primary: Option<(&str, u8)> = None; // (label, action) for the big button
+        match ls.phase {
+            Phase::Briefing => {
+                let mut y = top;
+                let line = ls.line();
+                let opponent = o.side.opposite().name();
+                let how = match (chapter.mode, chapter.from_ply) {
+                    (Mode::Guided, 0) => format!("Play {}'s moves as the green arrow shows. {opponent}'s replies are played for you.", o.side.name()),
+                    (Mode::Guided, from) => format!(
+                        "The board is set up after {}. Play the moves the green arrow shows.",
+                        o.movetext(&line.steps[..from])
+                    ),
+                    (Mode::Practice, _) => {
+                        "Now play the whole line from the start, from memory. Stuck? Press H for a hint.".to_string()
+                    }
+                };
+                // The instructions always fit; the intros get the space above them.
+                let how_h = self.wrap(l, &how, 15.0, inner_w).len().min(4) as f32 * 15.0 * 1.38;
+                let intro_limit = brief_limit - how_h - 10.0;
+                for intro in [if ls.chapter == 0 { o.intro.as_str() } else { "" }, line.intro.as_str()] {
+                    if !intro.is_empty() && y <= intro_limit {
+                        y = self.paragraph(l, intro, x, y, inner_w, 16.0, TEXT, fit(y, intro_limit, 16.0)) + 10.0;
+                    }
+                }
+                self.paragraph(l, &how, x, y, inner_w, 15.0, TEXT_DIM, 4);
+                primary = Some((if ls.chapter == 0 { "Start lesson  (Enter)" } else { "Start  (Enter)" }, 0));
+            }
+            Phase::Playing => {
+                let mut y = top;
+                if let Some(step) = ls.last_played() {
+                    let who = o.mover(ls.ply - 1);
+                    let head = format!("{} {} {}", who.name(), o.move_label(ls.ply - 1), step.san);
+                    self.text(l, &head, x, y, 17.0, TEXT_DIM);
+                    y += 22.0;
+                    if !step.say.is_empty() && (who != o.side || practice) {
+                        y = self.paragraph(l, &step.say, x, y, inner_w, 15.0, TEXT_DIM, 3);
+                    }
+                    y += 14.0;
+                }
+                if let Some(step) = ls.expected().filter(|_| ls.student_turn()) {
+                    let label = o.move_label(ls.ply);
+                    if practice {
+                        self.text(l, &format!("Your move: {label} ?"), x, y + 4.0, 22.0, TEXT);
+                        y += 32.0;
+                        let hint = match ls.hint {
+                            0 => "Find the book move. Press H for a hint.".to_string(),
+                            1 => format!("Hint: move the {}.", opening::piece_on(self.game.position(), step.mv.from)),
+                            _ => format!("Hint: play {}.", step.san),
+                        };
+                        y = self.paragraph(l, &hint, x, y, inner_w, 15.0, TEXT_DIM, 2);
+                    } else {
+                        self.text(l, &format!("Play {label} {}", step.san), x, y + 4.0, 22.0, GOOD);
+                        y += 32.0;
+                        if !step.say.is_empty() {
+                            y = self.paragraph(l, &step.say, x, y, inner_w, 16.0, TEXT, fit(y, play_limit - 26.0, 16.0));
+                        }
+                    }
+                } else {
+                    self.text(l, &format!("{} replies...", o.side.opposite().name()), x, y + 4.0, 18.0, TEXT_DIM);
+                    y += 26.0;
+                }
+                if let Some((text, is_error)) = &self.lesson_feedback {
+                    let y = (y + 12.0).min(play_limit);
+                    self.paragraph(l, text, x, y, inner_w, 15.0, if *is_error { ERROR } else { GOOD }, fit(y, 404.0, 15.0));
+                }
+            }
+            Phase::Done => {
+                let last = ls.is_last_chapter();
+                let title = if last { "Lesson complete!" } else if practice { "Line complete" } else { "Well done" };
+                self.text(l, title, x, top + 6.0, 26.0, GOOD);
+                let mut y = top + 40.0;
+                let summary = if !practice {
+                    format!("You've seen the {}.", if chapter.line == 0 { "main line".to_string() } else { ls.line().name.clone() })
+                } else if ls.mistakes == 0 && ls.hints_used == 0 {
+                    "Perfect - no mistakes and no hints.".to_string()
+                } else {
+                    let plural = |n: u32, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+                    format!("Done with {} and {}.", plural(ls.mistakes, "mistake"), plural(ls.hints_used, "hint"))
+                };
+                y = self.paragraph(l, &summary, x, y, inner_w, 16.0, TEXT, 2) + 8.0;
+                if let Some(step) = ls.last_played().filter(|s| !s.say.is_empty()) {
+                    y = self.paragraph(l, &step.say, x, y, inner_w, 15.0, TEXT_DIM, fit(y, brief_limit - 44.0, 15.0)) + 8.0;
+                }
+                if !last {
+                    let next = ls.chapters[ls.chapter + 1];
+                    let what = if next.line == 0 { "the main line".to_string() } else { o.lines[next.line].name.clone() };
+                    let text = if next.mode == Mode::Practice {
+                        format!("Next: play {what} from memory.")
+                    } else {
+                        format!("Next: {what}.")
+                    };
+                    self.paragraph(l, &text, x, y, inner_w, 15.0, TEXT_DIM, 2);
+                    primary = Some(("Continue  (Enter)", 0));
+                } else {
+                    primary = Some(("Restart lesson", 1));
+                }
+            }
+        }
+
+        // Moves on the board so far.
+        let moves = ls.line().steps[..ls.ply.min(ls.line().steps.len())].to_vec();
+        let movetext = if ls.phase == Phase::Briefing { String::new() } else { o.movetext(&moves) };
+        let mut lines = self.wrap(l, &movetext, 15.0, inner_w);
+        if lines.len() > 2 {
+            lines.drain(..lines.len() - 2);
+            lines[0].insert_str(0, "... ");
+        }
+        for (i, line) in lines.iter().enumerate() {
+            self.text(l, line, x, 438.0 + i as f32 * 19.0, 15.0, TEXT_DIM);
+        }
+
+        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 400.0, 104.0, 25.0, true) {
+            self.go_live();
+        }
+
+        if let Some((label, action)) = primary {
+            if self.button(l, label, x, 372.0, inner_w, 40.0) {
+                match action {
+                    0 => self.lesson_continue(),
+                    _ => self.lesson_restart(),
+                }
+            }
+        }
+
+        let bw = (inner_w - 12.0) / 2.0;
+        let bh = 40.0;
+        let by = 476.0;
+        let x2 = x + bw + 12.0;
+        let can_hint = self.lesson.as_ref().is_some_and(|ls| ls.student_turn() && ls.current().mode == Mode::Practice);
+        if can_hint {
+            if self.button(l, "Hint (H)", x, by, bw, bh) {
+                self.lesson_hint();
+            }
+        } else if self.button(l, "Flip board (F)", x, by, bw, bh) {
+            self.flipped = !self.flipped;
+        }
+        if self.button(l, "Restart part", x2, by, bw, bh) {
+            self.lesson_restart_chapter();
+        }
+        if self.button(l, "Copy PGN", x, by + 52.0, bw, bh) {
+            clipboard_set(&self.shown_game().to_pgn());
+            self.notify("PGN copied to clipboard", false);
+        }
+        if self.button(l, "Settings", x2, by + 52.0, bw, bh) {
+            self.show_settings = true;
+        }
+        if self.button(l, "Other openings", x, by + 104.0, inner_w, bh) {
+            self.open_openings();
+        }
+        if self.button(l, "Leave lesson", x, by + 156.0, inner_w, bh) {
+            self.leave_lesson();
+            self.notify("Left the lesson - the position stays on the board", false);
+        }
+        self.draw_message(l, x);
+    }
+
     fn draw_message(&self, l: &Layout, x: f32) {
         // Transient message
         if let Some(m) = &self.message {
@@ -1656,6 +2287,52 @@ async fn main() {
     if std::env::var("CHESS_MATCH").is_ok() {
         app.start_match();
     }
+    // Debug aids for lessons: CHESS_SHOW_OPENINGS=1 opens the openings list. CHESS_LESSON=<file
+    // or name> starts a lesson; CHESS_LESSON_CHAPTER=n skips to chapter n (from 0) and starts it;
+    // CHESS_LESSON_MOVES=n then plays the line's next n moves; CHESS_LESSON_TRY=<move> tries a move.
+    if std::env::var("CHESS_SHOW_OPENINGS").is_ok() {
+        app.open_openings();
+    }
+    if let Ok(want) = std::env::var("CHESS_LESSON") {
+        app.reload_openings();
+        let index = app.library.as_ref().ok().and_then(|entries| {
+            entries.iter().position(|e| {
+                e.file == want || e.file.trim_end_matches(".opening") == want || e.opening.as_ref().is_ok_and(|o| o.name == want)
+            })
+        });
+        match index {
+            Some(i) => app.start_lesson(i),
+            None => app.notify(format!("No opening called {want}"), true),
+        }
+        let env_num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
+        if let Some(chapter) = env_num("CHESS_LESSON_CHAPTER") {
+            if let Some(ls) = &mut app.lesson {
+                for _ in 0..chapter {
+                    ls.next_chapter();
+                }
+            }
+            app.lesson_continue();
+        }
+        for _ in 0..env_num("CHESS_LESSON_MOVES").unwrap_or(0) {
+            let Some(ls) = &mut app.lesson else { break };
+            if ls.student_turn() {
+                let m = ls.expected().map(|s| s.mv);
+                if let Some(m) = m {
+                    app.lesson_move(m);
+                }
+            } else {
+                app.lesson_reply_at = 0.0;
+                app.update_lesson();
+            }
+        }
+        if let Some(m) = std::env::var("CHESS_LESSON_TRY").ok().and_then(|t| notation::parse_move(app.game.position(), &t).ok()) {
+            app.lesson_move(m);
+        }
+        if std::env::var("CHESS_SCREENSHOT").is_ok() {
+            // Keep the reply from being played before the screenshot.
+            app.lesson_reply_at = f64::MAX;
+        }
+    }
 
     // Debug aid: CHESS_SCREENSHOT=out.png renders one scene, saves it and exits.
     // Optional: CHESS_PGN=<movetext> to play moves first, CHESS_SELECT=<square> to select a piece.
@@ -1682,6 +2359,7 @@ async fn main() {
         app.handle_board_input(&l);
         app.update_bot();
         app.update_match();
+        app.update_lesson();
         app.update_analysis();
         app.draw_eval_bar(&l);
         app.draw_board(&l);

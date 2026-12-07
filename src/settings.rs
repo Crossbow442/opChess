@@ -1,5 +1,6 @@
 //! User settings (piece set, board colors, display options), saved between launches in
-//! ~/Library/Application Support/Chess/settings.txt as simple `key=value` lines.
+//! ~/Library/Application Support/OpenChess/settings.txt as simple `key=value` lines.
+//! Settings saved by older versions under `.../Chess/settings.txt` are still read.
 
 use std::path::PathBuf;
 
@@ -72,9 +73,19 @@ impl Default for Settings {
     }
 }
 
-fn settings_path() -> Option<PathBuf> {
+/// `~/Library/Application Support/<folder>/settings.txt`.
+fn settings_file(folder: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/Chess/settings.txt"))
+    Some(PathBuf::from(home).join("Library/Application Support").join(folder).join("settings.txt"))
+}
+
+fn settings_path() -> Option<PathBuf> {
+    settings_file("OpenChess")
+}
+
+/// Where versions from before the OpenChess name kept their settings.
+fn legacy_settings_path() -> Option<PathBuf> {
+    settings_file("Chess")
 }
 
 impl Settings {
@@ -142,7 +153,12 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        settings_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Settings::parse(&t)).unwrap_or_default()
+        [settings_path(), legacy_settings_path()]
+            .into_iter()
+            .flatten()
+            .find_map(|p| std::fs::read_to_string(p).ok())
+            .map(|t| Settings::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self) {
