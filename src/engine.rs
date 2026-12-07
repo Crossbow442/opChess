@@ -691,6 +691,29 @@ impl Searcher {
         last
     }
 
+    /// Score every legal move with a full-window search `depth` plies deep (the move
+    /// itself counts as one), in centipawns from the mover's point of view. Used by the
+    /// weaker bots, which pick among the scored moves rather than always the best one.
+    pub fn score_moves(&mut self, pos: &Position, history: &[u64], depth: u32) -> Vec<(Move, i32)> {
+        self.nodes = 0;
+        self.stopped = false;
+        self.path.clear();
+        self.path.extend_from_slice(history);
+        let key = zobrist(pos);
+        let never = || false;
+        let mut moves = Vec::with_capacity(48);
+        pos.generate(&mut moves, false);
+        let mut scored = Vec::with_capacity(moves.len());
+        for m in moves {
+            let Some(next) = pos.play_if_legal(m) else { continue };
+            self.path.push(key);
+            let score = -self.negamax(&next, depth.max(1) as i32 - 1, 1, -INF, INF, true, true, &never);
+            self.path.pop();
+            scored.push((m, score));
+        }
+        scored
+    }
+
     fn check_stop(&mut self, should_stop: &dyn Fn() -> bool) -> bool {
         if !self.stopped && self.nodes & 2047 == 0 && should_stop() {
             self.stopped = true;

@@ -12,13 +12,15 @@ pub enum Outcome {
     Stalemate,
     ThreefoldRepetition,
     InsufficientMaterial,
+    /// The other side resigned.
+    Resignation { winner: Color },
 }
 
 impl Outcome {
     pub fn result(&self) -> &'static str {
         match self {
-            Outcome::Checkmate { winner: Color::White } => "1-0",
-            Outcome::Checkmate { winner: Color::Black } => "0-1",
+            Outcome::Checkmate { winner: Color::White } | Outcome::Resignation { winner: Color::White } => "1-0",
+            Outcome::Checkmate { winner: Color::Black } | Outcome::Resignation { winner: Color::Black } => "0-1",
             _ => "1/2-1/2",
         }
     }
@@ -29,6 +31,7 @@ impl Outcome {
             Outcome::Stalemate => "Draw by stalemate".into(),
             Outcome::ThreefoldRepetition => "Draw by threefold repetition".into(),
             Outcome::InsufficientMaterial => "Draw by insufficient material".into(),
+            Outcome::Resignation { winner } => format!("{} resigned - {} wins", winner.opposite().name(), winner.name()),
         }
     }
 }
@@ -137,6 +140,36 @@ impl Game {
         self.keys.push(repetition_key(&self.position, &self.legal));
         self.update_outcome();
         Ok(())
+    }
+
+    /// Take back the last move. Returns it, or None if no moves have been played.
+    pub fn undo(&mut self) -> Option<Move> {
+        let m = self.moves.pop()?;
+        self.sans.pop();
+        self.keys.pop();
+        let mut pos = self.start;
+        for &mv in &self.moves {
+            pos.make_move(mv);
+        }
+        self.position = pos;
+        self.legal = pos.legal_moves();
+        self.update_outcome();
+        Some(m)
+    }
+
+    /// `color` resigns. Does nothing if the game is already over.
+    pub fn resign(&mut self, color: Color) {
+        if self.outcome.is_none() {
+            self.outcome = Some(Outcome::Resignation { winner: color.opposite() });
+        }
+    }
+
+    /// Set a PGN tag such as "White" or "Event" (replacing any earlier value).
+    pub fn set_tag(&mut self, name: &str, value: &str) {
+        match self.tags.iter_mut().find(|(k, _)| k == name) {
+            Some((_, v)) => *v = value.to_string(),
+            None => self.tags.push((name.to_string(), value.to_string())),
+        }
     }
 
     /// Play a move given in SAN or UCI notation.
@@ -395,6 +428,39 @@ mod tests {
         for m in moves.split_whitespace() {
             game.play_text(m).unwrap_or_else(|e| panic!("{m}: {e}"));
         }
+    }
+
+    #[test]
+    fn undo_restores_the_previous_state() {
+        let mut game = Game::new();
+        play_all(&mut game, "f3 e5 g4");
+        let before = game.clone();
+        play_all(&mut game, "Qh4#");
+        assert!(game.is_over());
+        assert_eq!(game.undo().unwrap().uci(), "d8h4");
+        assert!(!game.is_over());
+        assert_eq!(game.position(), before.position());
+        assert_eq!(game.legal_moves(), before.legal_moves());
+        assert_eq!(game.san_moves(), before.san_moves());
+        while game.undo().is_some() {}
+        assert_eq!(game.position(), &Position::default());
+        assert!(game.undo().is_none());
+    }
+
+    #[test]
+    fn resignation_ends_the_game() {
+        let mut game = Game::new();
+        play_all(&mut game, "e4 e5");
+        game.resign(Color::White);
+        assert_eq!(game.outcome(), Some(Outcome::Resignation { winner: Color::Black }));
+        assert_eq!(game.result(), "0-1");
+        assert!(game.play_text("Nf3").is_err());
+        game.set_tag("White", "You");
+        game.set_tag("White", "Me");
+        let pgn = game.to_pgn();
+        assert!(pgn.contains("[White \"Me\"]"), "{pgn}");
+        assert!(pgn.contains("[Result \"0-1\"]"));
+        assert!(pgn.trim_end().ends_with("0-1"));
     }
 
     #[test]

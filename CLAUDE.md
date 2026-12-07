@@ -11,6 +11,8 @@ cargo test --release                     # all tests; use --release, perft tests
 cargo test --release perft_kiwipete      # single test (substring match on the name)
 cargo test --release bench -- --ignored --nocapture          # engine nodes/sec + depth benchmark
 MATCH_MS=100 cargo test --release engine_match -- --ignored --nocapture  # new engine vs engine_old, 32 games
+BOT_GAMES=20 cargo test --release bot_ladder -- --ignored --nocapture    # each bot level vs the one below it
+BOT_SEAM=1300 cargo test --release bot_seam -- --ignored --nocapture     # built-in levels vs Stockfish's lowest UCI_Elo (slow)
 ```
 
 On this machine cargo comes from Homebrew's keg-only rustup (`/opt/homebrew/opt/rustup/bin`). Non-interactive shells may not have it on PATH, so prefix commands with `export PATH=/opt/homebrew/opt/rustup/bin:$PATH` if `cargo` is not found.
@@ -27,6 +29,8 @@ CHESS_PGN="1. e4 e5 2. Nf3" \            # optional: load a game first
 CHESS_SELECT=f3 \                        # optional: select a square (shows move hints)
 CHESS_SETTINGS="pieces=merida;board=blue;eval_bar=false" \  # optional: override settings, not saved
 CHESS_SHOW_SETTINGS=1 \                  # optional: open the settings panel
+CHESS_SHOW_BOT=1 \                       # optional: open the Play vs bot panel
+CHESS_BOT=1 \                            # optional: start a bot game with the saved bot settings (don't combine with CHESS_PGN)
 ./target/release/chess
 ```
 
@@ -57,7 +61,20 @@ Rules and engine code are plain Rust; only `main.rs`, `pieces.rs` and `settings.
   - The GUI sends the full move list (`position ... moves ...`), so Stockfish can see repetitions.
   - `Analyzer::poll()` falls back to the built-in engine if the Stockfish process dies.
 
-**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_analysis → draw_eval_bar → draw_board → draw_panel`.
+**Bots (`bot.rs`).** `Level` is `Rating(100..=3200, step 100)` or `Max`.
+- `Bot` runs on its own thread with its **own** Stockfish process, separate from the eval bar's `Analyzer`. Use `request` to ask for a move and `take` to collect it. A generation counter drops stale results, and `cancel` is used by takeback and leaving a game.
+- Which engine plays which level:
+  - `Max`: unlimited Stockfish.
+  - Ratings inside Stockfish's `UCI_Elo` range (read from its `option` line; 1320–3190): Stockfish's limiter.
+  - Anything lower, and every level when Stockfish is missing: the built-in engine. `Searcher::score_moves` scores each move with a shallow search, then the bot does a softmax pick plus an occasional random move. The `STYLE_ANCHORS` table sets how much randomness and depth each rating gets.
+  - Without Stockfish, ratings from 2000 up play the built-in engine's best move.
+- These ratings are not calibrated against humans. `bot_ladder` only checks that each level beats the one below it. `bot_seam` checks that built-in 1300 scores a little under Stockfish's 1320, so the slider has no jump where Stockfish takes over. Re-run both after changing `STYLE_ANCHORS` or the eval.
+- Bot games live in `App::bot_game`.
+  - Board input is blocked on the bot's turn (`human_to_move`).
+  - `eval_hidden()` hides the bar and the eval and stops the analyzer until the game ends.
+  - `Game::undo` / `Game::resign` / `Outcome::Resignation` support takeback and resignation.
+
+**GUI (`main.rs`).** Immediate-mode macroquad. Each frame runs `handle_shortcuts → handle_board_input → update_bot → update_analysis → draw_eval_bar → draw_board → draw_panel`.
 - All layout constants are in a 1112×760 design space. `Layout` scales and centres them to the real window, and widgets take design coordinates. Coordinates are logical pixels; macroquad applies the Retina scale itself.
 - Buttons report clicks from the draw call (`button()`, `clicked()`, `toggle_row()`). Input handling and drawing are interleaved on purpose.
 - The analyzer is re-targeted whenever `game.position()` differs from `analyzed`. Results are shown only if `analysis.position` equals the current position.

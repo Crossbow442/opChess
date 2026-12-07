@@ -1,4 +1,5 @@
 mod analysis;
+mod bot;
 mod engine;
 #[cfg(test)]
 mod engine_old;
@@ -14,6 +15,7 @@ use macroquad::miniquad::window::{clipboard_get, clipboard_set};
 use macroquad::prelude::*;
 
 use analysis::Analyzer;
+use bot::{Bot, Level, SideChoice};
 use game::{Game, Outcome};
 use pieces::{PIECE_SETS, PieceArt};
 use position::{Color as Side, Kind, Move, Piece, Position, Square, file_of, rank_of, sq};
@@ -98,6 +100,18 @@ impl Layout {
     }
 }
 
+/// A game against the computer in progress (or just finished).
+struct BotGame {
+    level: Level,
+    /// The colour the player has.
+    human: Side,
+    show_eval: bool,
+    /// The ply count when the bot was last asked for a move.
+    requested_at: Option<usize>,
+    /// The end of the game has been announced.
+    announced: bool,
+}
+
 struct Message {
     text: String,
     is_error: bool,
@@ -130,6 +144,14 @@ struct App {
     show_settings: bool,
     /// Piece textures are created lazily while drawing, hence the RefCell.
     art: RefCell<PieceArt>,
+    /// The bot's engine thread, started the first time the bot panel opens.
+    bot: Option<Bot>,
+    bot_game: Option<BotGame>,
+    show_bot_setup: bool,
+    /// The rating slider is being dragged.
+    slider_drag: bool,
+    /// When Resign was first clicked; a second click within a few seconds confirms.
+    resign_armed_at: Option<f64>,
 }
 
 impl App {
@@ -155,6 +177,11 @@ impl App {
             persist_settings,
             show_settings: false,
             art: RefCell::new(art),
+            bot: None,
+            bot_game: None,
+            show_bot_setup: false,
+            slider_drag: false,
+            resign_armed_at: None,
         }
     }
 
@@ -169,6 +196,7 @@ impl App {
     }
 
     fn load_game(&mut self, game: Game, what: &str) {
+        self.leave_bot_game();
         let n = game.moves().len();
         self.game = game;
         self.reset_interaction();
@@ -204,7 +232,113 @@ impl App {
 
     fn movable_piece(&self, s: Square) -> bool {
         !self.game.is_over()
+            && self.human_to_move()
             && self.game.position().piece_at(s).is_some_and(|p| p.color == self.game.position().side_to_move)
+    }
+
+    /// False while it is the bot's turn.
+    fn human_to_move(&self) -> bool {
+        self.bot_game.as_ref().is_none_or(|b| b.human == self.game.position().side_to_move)
+    }
+
+    // ------------------------------------------------------------ bot games
+
+    fn open_bot_setup(&mut self) {
+        // Start the engine now so it is ready by the time the game starts.
+        self.bot.get_or_insert_with(Bot::new);
+        self.show_bot_setup = true;
+        self.show_settings = false;
+    }
+
+    fn start_bot_game(&mut self) {
+        let level = self.settings.bot_level;
+        let human = self.settings.bot_side.resolve();
+        self.bot.get_or_insert_with(Bot::new).cancel();
+        let mut game = Game::new();
+        let bot_name = format!("opChess bot ({})", level.label());
+        game.set_tag("Event", "Game vs bot");
+        let (white, black) = if human == Side::White { ("You", bot_name.as_str()) } else { (bot_name.as_str(), "You") };
+        game.set_tag("White", white);
+        game.set_tag("Black", black);
+        self.game = game;
+        self.reset_interaction();
+        self.history_len_seen = usize::MAX;
+        self.flipped = human == Side::Black;
+        self.bot_game = Some(BotGame {
+            level,
+            human,
+            show_eval: self.settings.bot_show_eval,
+            requested_at: None,
+            announced: false,
+        });
+        self.show_bot_setup = false;
+        self.resign_armed_at = None;
+        self.save_settings();
+        self.notify(format!("New game vs bot {} - you play {}", level.label(), human.name()), false);
+    }
+
+    /// Back to free play, keeping the position on the board.
+    fn leave_bot_game(&mut self) {
+        if let Some(bot) = &self.bot {
+            bot.cancel();
+        }
+        self.bot_game = None;
+        self.resign_armed_at = None;
+    }
+
+    /// Ask the bot for a move when it is its turn, and play it once it arrives.
+    fn update_bot(&mut self) {
+        let (Some(bg), Some(bot)) = (&mut self.bot_game, &self.bot) else { return };
+        if let Some(o) = self.game.outcome() {
+            if !bg.announced {
+                bg.announced = true;
+                let text = match o {
+                    Outcome::Checkmate { winner } | Outcome::Resignation { winner } if winner == bg.human => "You won!",
+                    Outcome::Checkmate { .. } | Outcome::Resignation { .. } => "The bot won",
+                    _ => "Draw",
+                };
+                self.notify(text, false);
+            }
+            return;
+        }
+        if self.game.position().side_to_move == bg.human {
+            return;
+        }
+        let ply = self.game.moves().len();
+        if bg.requested_at != Some(ply) {
+            bot.request(self.game.start_position(), self.game.moves(), bg.level);
+            bg.requested_at = Some(ply);
+        }
+        if let Some(m) = bot.take() {
+            if let Err(e) = self.game.play(m) {
+                self.notify(format!("Bot: {e}"), true);
+            }
+        }
+    }
+
+    /// Undo the player's last move (and the bot's reply to it).
+    fn takeback(&mut self) {
+        let Some(bg) = &mut self.bot_game else { return };
+        let first = self.game.start_position().side_to_move;
+        let mover = |ply: usize| if ply % 2 == 0 { first } else { first.opposite() };
+        let Some(target) = (0..self.game.moves().len()).rev().find(|&ply| mover(ply) == bg.human) else {
+            self.notify("Nothing to take back", true);
+            return;
+        };
+        while self.game.moves().len() > target {
+            self.game.undo();
+        }
+        bg.requested_at = None;
+        if let Some(bot) = &self.bot {
+            bot.cancel();
+        }
+        self.reset_interaction();
+        self.notify("Move taken back", false);
+    }
+
+    /// The evaluation is hidden while a bot game that asked for it is still going.
+    fn eval_hidden(&self) -> bool {
+        self.bot_game.as_ref().is_some_and(|b| !b.show_eval) && !self.game.is_over()
     }
 
     // ------------------------------------------------------------ input
@@ -300,6 +434,19 @@ impl App {
         }
         if is_key_pressed(KeyCode::Escape) {
             self.show_settings = false;
+            self.show_bot_setup = false;
+        }
+        if self.show_bot_setup {
+            let i = self.settings.bot_level.index();
+            if is_key_pressed(KeyCode::Left) && i > 0 {
+                self.settings.bot_level = Level::from_index(i - 1);
+            }
+            if is_key_pressed(KeyCode::Right) {
+                self.settings.bot_level = Level::from_index(i + 1);
+            }
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+                self.start_bot_game();
+            }
         }
         let cmd = is_key_down(KeyCode::LeftSuper)
             || is_key_down(KeyCode::RightSuper)
@@ -484,9 +631,17 @@ impl App {
     fn update_analysis(&mut self) {
         let pos = *self.game.position();
         self.analyzer.poll();
+        if self.eval_hidden() {
+            // Nothing to show, so don't spend the CPU (the bot needs it).
+            if self.analyzed.take().is_some() {
+                self.analyzer.stop();
+            }
+            return;
+        }
         if self.analyzed != Some(pos) {
             self.analyzed = Some(pos);
-            if self.game.is_over() {
+            // A resigned position is still worth evaluating.
+            if self.game.is_over() && !matches!(self.game.outcome(), Some(Outcome::Resignation { .. })) {
                 self.analyzer.stop();
             } else {
                 // The full move list lets the engine know about repetitions.
@@ -496,11 +651,11 @@ impl App {
         self.bar_target = match self.game.outcome() {
             Some(Outcome::Checkmate { winner: Side::White }) => 1.0,
             Some(Outcome::Checkmate { winner: Side::Black }) => 0.0,
-            Some(_) => 0.5,
-            None => match self.analyzer.latest() {
+            Some(Outcome::Resignation { .. }) | None => match self.analyzer.latest() {
                 Some(a) if a.position == pos => a.score.white_share(),
                 _ => self.bar_target, // keep the old value until the first result arrives
             },
+            Some(_) => 0.5,
         };
         let t = (get_frame_time() * 6.0).min(1.0);
         self.bar_shown += (self.bar_target - self.bar_shown) * t;
@@ -509,7 +664,7 @@ impl App {
     /// Text for the end of the bar: the evaluation, or the result once the game is over.
     fn bar_label(&self) -> Option<(String, bool)> {
         match self.game.outcome() {
-            Some(Outcome::Checkmate { winner }) => {
+            Some(Outcome::Checkmate { winner } | Outcome::Resignation { winner }) => {
                 Some((if winner == Side::White { "1-0" } else { "0-1" }.into(), winner == Side::White))
             }
             Some(_) => Some(("\u{00BD}".into(), true)),
@@ -521,7 +676,7 @@ impl App {
     }
 
     fn draw_eval_bar(&self, l: &Layout) {
-        if !self.settings.show_eval_bar {
+        if !self.settings.show_eval_bar || self.eval_hidden() {
             return;
         }
         let frame = l.rect(BAR_X - 3.0, BOARD_Y - 6.0, BAR_W + 6.0, 8.0 * SQUARE + 12.0);
@@ -577,6 +732,10 @@ impl App {
             self.draw_settings(l);
             return;
         }
+        if self.show_bot_setup {
+            self.draw_bot_setup(l);
+            return;
+        }
         let x = PANEL_X + 20.0;
         let inner_w = PANEL_W - 40.0;
 
@@ -605,10 +764,17 @@ impl App {
             self.text(l, &status, x, 89.0, 22.0, status_color);
         }
 
-        // Engine evaluation
-        let (eval, engine) = self.eval_lines();
-        self.text(l, &eval, x, 120.0, 17.0, TEXT);
-        self.text(l, &engine, x, 142.0, 14.0, TEXT_DIM);
+        // Engine evaluation (or, against the bot, who is playing)
+        let (line1, line2) = match &self.bot_game {
+            Some(bg) => {
+                let players = format!("You ({}) vs bot {}", bg.human.name(), bg.level.label());
+                let eval = if self.eval_hidden() { "Eval hidden until the game ends".to_string() } else { self.eval_lines().0 };
+                (players, eval)
+            }
+            None => self.eval_lines(),
+        };
+        self.text(l, &line1, x, 120.0, 17.0, TEXT);
+        self.text(l, &line2, x, 142.0, 14.0, TEXT_DIM);
 
         // Move history
         self.text(l, "Moves", x, 176.0, 17.0, TEXT_DIM);
@@ -687,13 +853,39 @@ impl App {
         let bw = (inner_w - 12.0) / 2.0;
         let bh = 40.0;
         let by = 476.0;
-        if self.button(l, "New game", x, by, bw, bh) {
-            self.game = Game::new();
-            self.reset_interaction();
-            self.notify("New game", false);
-        }
-        if self.button(l, "Flip board (F)", x + bw + 12.0, by, bw, bh) {
-            self.flipped = !self.flipped;
+        let x2 = x + bw + 12.0;
+        let in_bot_game = self.bot_game.is_some();
+        if !in_bot_game {
+            if self.button(l, "New game", x, by, bw, bh) {
+                self.game = Game::new();
+                self.reset_interaction();
+                self.notify("New game", false);
+            }
+            if self.button(l, "Flip board (F)", x2, by, bw, bh) {
+                self.flipped = !self.flipped;
+            }
+        } else if self.game.is_over() {
+            if self.button(l, "Rematch", x, by, bw, bh) {
+                self.start_bot_game();
+            }
+            if self.button(l, "New bot game", x2, by, bw, bh) {
+                self.open_bot_setup();
+            }
+        } else {
+            if self.button(l, "Takeback", x, by, bw, bh) {
+                self.takeback();
+            }
+            // Resigning takes a second click within a few seconds.
+            let armed = self.resign_armed_at.is_some_and(|t| get_time() - t < 3.0);
+            if self.button(l, if armed { "Really resign?" } else { "Resign" }, x2, by, bw, bh) {
+                if armed {
+                    let human = self.bot_game.as_ref().map_or(Side::White, |b| b.human);
+                    self.game.resign(human);
+                    self.resign_armed_at = None;
+                } else {
+                    self.resign_armed_at = Some(get_time());
+                }
+            }
         }
         if self.button(l, "Copy FEN", x, by + 52.0, bw, bh) {
             clipboard_set(&self.game.position().to_fen());
@@ -703,11 +895,23 @@ impl App {
             clipboard_set(&self.game.to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        if self.button(l, "Paste FEN / PGN  (Cmd+V)", x, by + 104.0, inner_w, bh) {
+        if in_bot_game {
+            if self.button(l, "Flip board (F)", x, by + 104.0, bw, bh) {
+                self.flipped = !self.flipped;
+            }
+        } else if self.button(l, "Paste FEN/PGN", x, by + 104.0, bw, bh) {
             self.paste();
         }
-        if self.button(l, "Settings", x, by + 156.0, inner_w, bh) {
+        if self.button(l, "Settings", x2, by + 104.0, bw, bh) {
             self.show_settings = true;
+        }
+        if in_bot_game {
+            if self.button(l, "Leave bot game", x, by + 156.0, inner_w, bh) {
+                self.leave_bot_game();
+                self.notify("Left the bot game - the position stays on the board", false);
+            }
+        } else if self.button(l, "Play vs bot", x, by + 156.0, inner_w, bh) {
+            self.open_bot_setup();
         }
         self.draw_message(l, x);
     }
@@ -865,6 +1069,137 @@ impl App {
         self.draw_message(l, x);
     }
 
+    // ------------------------------------------------------------ bot setup
+
+    /// A button that can be shown as selected (accent outline and text).
+    fn choice_button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32, selected: bool) -> bool {
+        let r = l.rect(x, y, w, h);
+        let hover = r.contains(mouse_position().into());
+        draw_rectangle(r.x, r.y, r.w, r.h, if hover { BUTTON_HOVER } else { BUTTON });
+        if selected {
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, l.len(2.5), ACCENT);
+        }
+        let size = 16.0;
+        let tw = self.text_width(l, label, size);
+        let d = measure_text(label, self.fonts.ui.as_ref(), l.len(size) as u16, 1.0);
+        draw_text_ex(
+            label,
+            r.center().x - tw / 2.0,
+            r.center().y + d.offset_y / 2.0 - l.len(1.0),
+            TextParams {
+                font: self.fonts.ui.as_ref(),
+                font_size: l.len(size).round() as u16,
+                color: if selected { ACCENT } else { TEXT },
+                ..Default::default()
+            },
+        );
+        self.clicked(r)
+    }
+
+    fn draw_bot_setup(&mut self, l: &Layout) {
+        let x = PANEL_X + 20.0;
+        let inner_w = PANEL_W - 40.0;
+
+        self.text(l, "Play vs bot", x, 89.0, 24.0, TEXT);
+        if self.button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+            self.show_bot_setup = false;
+            self.save_settings();
+            return;
+        }
+
+        // Rating, big, with a rough strength description.
+        let level = self.settings.bot_level;
+        self.text(l, "Strength", x, 128.0, 15.0, TEXT_DIM);
+        self.text(l, &level.label(), x, 172.0, 40.0, TEXT);
+        let num_w = self.text_width(l, &level.label(), 40.0) / l.s;
+        self.text(l, level.title(), x + num_w + 12.0, 170.0, 17.0, TEXT_DIM);
+
+        // Slider: one stop per 100 points, then Max.
+        let stops = Level::STOPS;
+        let knob_r = 10.0;
+        let track = l.rect(x + knob_r, 198.0, inner_w - 2.0 * knob_r, 6.0);
+        let frac = level.index() as f32 / (stops - 1) as f32;
+        let knob_x = track.x + track.w * frac;
+        let cy = track.center().y;
+        draw_rectangle(track.x, track.y, track.w, track.h, Color::new(0.36, 0.37, 0.42, 1.0));
+        draw_rectangle(track.x, track.y, knob_x - track.x, track.h, ACCENT);
+        draw_circle(knob_x, cy, l.len(knob_r), WHITE);
+        draw_circle_lines(knob_x, cy, l.len(knob_r), l.len(2.0), ACCENT);
+        let hit = l.rect(x, 198.0 - 14.0, inner_w, 34.0);
+        let (mx, _) = mouse_position();
+        if self.clicked(hit) {
+            self.slider_drag = true;
+        }
+        if !is_mouse_button_down(MouseButton::Left) {
+            self.slider_drag = false;
+        }
+        if self.slider_drag {
+            let t = ((mx - track.x) / track.w).clamp(0.0, 1.0);
+            let new = Level::from_index((t * (stops - 1) as f32).round() as usize);
+            self.settings.bot_level = new;
+        }
+        self.text(l, "100", x, 232.0, 13.0, TEXT_DIM);
+        let max_w = self.text_width(l, "Max", 13.0) / l.s;
+        self.text(l, "Max", x + inner_w - max_w, 232.0, 13.0, TEXT_DIM);
+        let hint = "\u{2190} \u{2192} keys";
+        let hint_w = self.text_width(l, hint, 13.0) / l.s;
+        self.text(l, hint, x + (inner_w - hint_w) / 2.0, 232.0, 13.0, TEXT_DIM);
+
+        // Presets.
+        let presets = [
+            Level::Rating(100),
+            Level::Rating(500),
+            Level::Rating(1000),
+            Level::Rating(1500),
+            Level::Rating(2000),
+            Level::Rating(2500),
+            Level::Rating(3000),
+            Level::Max,
+        ];
+        let gap = 8.0;
+        let pw = (inner_w - 3.0 * gap) / 4.0;
+        for (i, p) in presets.into_iter().enumerate() {
+            let px = x + (i % 4) as f32 * (pw + gap);
+            let py = 250.0 + (i / 4) as f32 * (34.0 + gap);
+            if self.choice_button(l, &p.label(), px, py, pw, 34.0, self.settings.bot_level == p) {
+                self.settings.bot_level = p;
+            }
+        }
+
+        // Side.
+        self.text(l, "You play", x, 360.0, 15.0, TEXT_DIM);
+        let sw = (inner_w - 2.0 * gap) / 3.0;
+        for (i, choice) in SideChoice::ALL.into_iter().enumerate() {
+            let sx = x + i as f32 * (sw + gap);
+            if self.choice_button(l, choice.label(), sx, 370.0, sw, 40.0, self.settings.bot_side == choice) {
+                self.settings.bot_side = choice;
+            }
+        }
+
+        // Options.
+        if self.toggle_row(l, "Show eval during the game", self.settings.bot_show_eval, true, x, 430.0, inner_w) {
+            self.settings.bot_show_eval = !self.settings.bot_show_eval;
+        }
+        let eval_note = if self.settings.bot_show_eval {
+            "Eval bar and best move stay visible"
+        } else {
+            "Eval is hidden until the game ends"
+        };
+        self.text(l, eval_note, x, 478.0, 14.0, TEXT_DIM);
+
+        // Which engine will play.
+        if let Some(bot) = &self.bot {
+            self.text(l, "Engine", x, 520.0, 15.0, TEXT_DIM);
+            self.text(l, &bot.describe(self.settings.bot_level), x, 542.0, 16.0, TEXT);
+        }
+
+        if self.button(l, "Start game  (Enter)", x, 632.0, inner_w, 44.0) {
+            self.start_bot_game();
+            return;
+        }
+        self.draw_message(l, x);
+    }
+
     fn draw_message(&self, l: &Layout, x: f32) {
         // Transient message
         if let Some(m) = &self.message {
@@ -910,6 +1245,13 @@ async fn main() {
     };
     let mut app = App::new(fonts, PieceArt::new(glyph_font), settings, persist);
     app.show_settings = std::env::var("CHESS_SHOW_SETTINGS").is_ok();
+    // Debug aids: CHESS_SHOW_BOT=1 opens the bot panel; CHESS_BOT=1 starts a bot game with the saved choices.
+    if std::env::var("CHESS_SHOW_BOT").is_ok() {
+        app.open_bot_setup();
+    }
+    if std::env::var("CHESS_BOT").is_ok() {
+        app.start_bot_game();
+    }
 
     // Debug aid: CHESS_SCREENSHOT=out.png renders one scene, saves it and exits.
     // Optional: CHESS_PGN=<movetext> to play moves first, CHESS_SELECT=<square> to select a piece.
@@ -928,6 +1270,7 @@ async fn main() {
         let l = Layout::current();
         app.handle_shortcuts();
         app.handle_board_input(&l);
+        app.update_bot();
         app.update_analysis();
         app.draw_eval_bar(&l);
         app.draw_board(&l);

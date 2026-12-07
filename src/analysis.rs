@@ -42,7 +42,7 @@ impl Drop for Stockfish {
 }
 
 /// Where to look for a Stockfish binary. `CHESS_STOCKFISH=/path` overrides; `CHESS_STOCKFISH=none` disables.
-fn find_stockfish() -> Option<PathBuf> {
+pub(crate) fn find_stockfish() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("CHESS_STOCKFISH") {
         return if p.is_empty() || p == "none" { None } else { Some(PathBuf::from(p)) };
     }
@@ -106,7 +106,7 @@ fn parse_info(line: &str, pos: &Position) -> Option<Analysis> {
     Some(Analysis { position: *pos, depth: depth?, score: score?, best, finished: false })
 }
 
-fn position_command(start: &Position, moves: &[Move]) -> String {
+pub(crate) fn position_command(start: &Position, moves: &[Move]) -> String {
     let fen = start.to_fen();
     let mut cmd = if fen == START_FEN { "position startpos".to_string() } else { format!("position fen {fen}") };
     if !moves.is_empty() {

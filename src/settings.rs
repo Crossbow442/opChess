@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use macroquad::prelude::Color;
 
+use crate::bot::{Level, SideChoice};
 use crate::pieces::PIECE_SETS;
 
 pub struct BoardTheme {
@@ -38,6 +39,10 @@ pub struct Settings {
     pub show_eval_bar: bool,
     /// Prefer Stockfish when it is installed.
     pub use_stockfish: bool,
+    /// The last bot game's choices, offered again next time.
+    pub bot_level: Level,
+    pub bot_side: SideChoice,
+    pub bot_show_eval: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +55,9 @@ impl Default for Settings {
             show_coordinates: true,
             show_eval_bar: true,
             use_stockfish: true,
+            bot_level: Level::Rating(1200),
+            bot_side: SideChoice::White,
+            bot_show_eval: false,
         }
     }
 }
@@ -86,6 +94,9 @@ impl Settings {
                 "coordinates" => s.show_coordinates = flag,
                 "eval_bar" => s.show_eval_bar = flag,
                 "engine" => s.use_stockfish = value != "builtin",
+                "bot_level" => s.bot_level = Level::parse(value).unwrap_or(s.bot_level),
+                "bot_side" => s.bot_side = SideChoice::parse(value).unwrap_or(s.bot_side),
+                "bot_eval" => s.bot_show_eval = flag,
                 _ => {}
             }
         }
@@ -94,7 +105,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         format!(
-            "pieces={}\nboard={}\nlegal_moves={}\nlast_move={}\ncoordinates={}\neval_bar={}\nengine={}\n",
+            "pieces={}\nboard={}\nlegal_moves={}\nlast_move={}\ncoordinates={}\neval_bar={}\nengine={}\nbot_level={}\nbot_side={}\nbot_eval={}\n",
             PIECE_SETS[self.piece_set].id,
             self.theme().name.to_lowercase(),
             self.show_legal_moves,
@@ -102,6 +113,9 @@ impl Settings {
             self.show_coordinates,
             self.show_eval_bar,
             if self.use_stockfish { "stockfish" } else { "builtin" },
+            self.bot_level.key(),
+            self.bot_side.key(),
+            self.bot_show_eval,
         )
     }
 
@@ -132,7 +146,12 @@ mod tests {
             show_coordinates: false,
             show_eval_bar: false,
             use_stockfish: false,
+            bot_level: Level::Max,
+            bot_side: SideChoice::Random,
+            bot_show_eval: true,
         };
+        assert_eq!(Settings::parse(&s.serialize()), s);
+        let s = Settings { bot_level: Level::Rating(700), bot_side: SideChoice::Black, ..Settings::default() };
         assert_eq!(Settings::parse(&s.serialize()), s);
     }
 
