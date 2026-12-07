@@ -1,0 +1,146 @@
+//! User settings (piece set, board colors, display options), saved between launches in
+//! ~/Library/Application Support/Chess/settings.txt as simple `key=value` lines.
+
+use std::path::PathBuf;
+
+use macroquad::prelude::Color;
+
+use crate::pieces::PIECE_SETS;
+
+pub struct BoardTheme {
+    pub name: &'static str,
+    pub light: Color,
+    pub dark: Color,
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
+
+pub const BOARD_THEMES: [BoardTheme; 6] = [
+    BoardTheme { name: "Green", light: rgb(235, 236, 208), dark: rgb(115, 149, 82) },
+    BoardTheme { name: "Brown", light: rgb(237, 217, 184), dark: rgb(176, 135, 99) },
+    BoardTheme { name: "Blue", light: rgb(222, 227, 230), dark: rgb(140, 162, 173) },
+    BoardTheme { name: "Slate", light: rgb(214, 219, 224), dark: rgb(120, 130, 145) },
+    BoardTheme { name: "Purple", light: rgb(232, 226, 240), dark: rgb(150, 125, 182) },
+    BoardTheme { name: "Coral", light: rgb(242, 228, 214), dark: rgb(204, 120, 98) },
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Index into `PIECE_SETS`.
+    pub piece_set: usize,
+    /// Index into `BOARD_THEMES`.
+    pub board_theme: usize,
+    pub show_legal_moves: bool,
+    pub show_last_move: bool,
+    pub show_coordinates: bool,
+    pub show_eval_bar: bool,
+    /// Prefer Stockfish when it is installed.
+    pub use_stockfish: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            piece_set: 0,
+            board_theme: 0,
+            show_legal_moves: true,
+            show_last_move: true,
+            show_coordinates: true,
+            show_eval_bar: true,
+            use_stockfish: true,
+        }
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/Chess/settings.txt"))
+}
+
+impl Settings {
+    pub fn theme(&self) -> &'static BoardTheme {
+        &BOARD_THEMES[self.board_theme.min(BOARD_THEMES.len() - 1)]
+    }
+
+    pub fn parse(text: &str) -> Settings {
+        let mut s = Settings::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            let (key, value) = (key.trim(), value.trim());
+            let flag = value == "true";
+            match key {
+                "pieces" => {
+                    if let Some(i) = PIECE_SETS.iter().position(|p| p.id == value) {
+                        s.piece_set = i;
+                    }
+                }
+                "board" => {
+                    if let Some(i) = BOARD_THEMES.iter().position(|t| t.name.eq_ignore_ascii_case(value)) {
+                        s.board_theme = i;
+                    }
+                }
+                "legal_moves" => s.show_legal_moves = flag,
+                "last_move" => s.show_last_move = flag,
+                "coordinates" => s.show_coordinates = flag,
+                "eval_bar" => s.show_eval_bar = flag,
+                "engine" => s.use_stockfish = value != "builtin",
+                _ => {}
+            }
+        }
+        s
+    }
+
+    pub fn serialize(&self) -> String {
+        format!(
+            "pieces={}\nboard={}\nlegal_moves={}\nlast_move={}\ncoordinates={}\neval_bar={}\nengine={}\n",
+            PIECE_SETS[self.piece_set].id,
+            self.theme().name.to_lowercase(),
+            self.show_legal_moves,
+            self.show_last_move,
+            self.show_coordinates,
+            self.show_eval_bar,
+            if self.use_stockfish { "stockfish" } else { "builtin" },
+        )
+    }
+
+    pub fn load() -> Settings {
+        settings_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Settings::parse(&t)).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(path) = settings_path() else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, self.serialize());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let s = Settings {
+            piece_set: 3,
+            board_theme: 2,
+            show_legal_moves: false,
+            show_last_move: true,
+            show_coordinates: false,
+            show_eval_bar: false,
+            use_stockfish: false,
+        };
+        assert_eq!(Settings::parse(&s.serialize()), s);
+    }
+
+    #[test]
+    fn tolerates_junk() {
+        let s = Settings::parse("pieces=nonexistent\nboard=???\nrandom line\n=\neval_bar=false");
+        assert_eq!(s.piece_set, 0);
+        assert_eq!(s.board_theme, 0);
+        assert!(!s.show_eval_bar);
+    }
+}
