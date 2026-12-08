@@ -8,7 +8,7 @@ use macroquad::prelude::Color;
 
 use crate::bot::{Level, SideChoice};
 use crate::pieces::PIECE_SETS;
-use crate::sound::DESIGNS;
+use crate::sound::{CUSTOM, DESIGNS};
 
 pub struct BoardTheme {
     pub name: &'static str,
@@ -51,7 +51,8 @@ pub struct Settings {
     pub match_a: Level,
     pub match_b: Level,
     pub match_games: usize,
-    /// The sound design (an index into `sound::DESIGNS`), or `None` for no sound.
+    /// The sound design (an index into `sound::DESIGNS`, or `sound::CUSTOM` for your own
+    /// files), or `None` for no sound.
     pub sound: Option<usize>,
     /// 0..1
     pub sound_volume: f32,
@@ -128,7 +129,14 @@ impl Settings {
                 "bot_mode" => s.bot_match_mode = value == "match",
                 "match_a" => s.match_a = Level::parse(value).unwrap_or(s.match_a),
                 "match_b" => s.match_b = Level::parse(value).unwrap_or(s.match_b),
-                "sound" => s.sound = DESIGNS.iter().position(|d| d.id == value),
+                // "wood" and "glass" were built-in sets once; they now mean Felt.
+                "sound" => {
+                    s.sound = match value {
+                        "off" => None,
+                        "custom" => Some(CUSTOM),
+                        v => Some(DESIGNS.iter().position(|d| d.id == v).unwrap_or(0)),
+                    }
+                }
                 "sound_volume" => {
                     if let Ok(v) = value.parse::<f32>() {
                         s.sound_volume = v.clamp(0.0, 1.0);
@@ -162,7 +170,11 @@ impl Settings {
             self.match_a.key(),
             self.match_b.key(),
             self.match_games,
-            self.sound.map_or("off", |i| DESIGNS[i.min(DESIGNS.len() - 1)].id),
+            match self.sound {
+                None => "off",
+                Some(CUSTOM) => "custom",
+                Some(i) => DESIGNS[i.min(DESIGNS.len() - 1)].id,
+            },
             self.sound_volume,
         )
     }
@@ -206,7 +218,7 @@ mod tests {
             match_a: Level::Rating(300),
             match_b: Level::Max,
             match_games: 10,
-            sound: Some(2),
+            sound: Some(0),
             sound_volume: 0.5,
         };
         assert_eq!(Settings::parse(&s.serialize()), s);
@@ -221,6 +233,9 @@ mod tests {
         assert_eq!(s.board_theme, 0);
         assert!(!s.show_eval_bar);
         assert_eq!(Settings::parse("sound=off").sound, None);
+        assert_eq!(Settings::parse("sound=wood").sound, Some(0), "old sets become Felt");
+        let custom = Settings { sound: Some(CUSTOM), ..Settings::default() };
+        assert_eq!(Settings::parse(&custom.serialize()), custom);
         assert_eq!(Settings::parse("sound=felt\nsound_volume=7").sound_volume, 1.0);
     }
 }

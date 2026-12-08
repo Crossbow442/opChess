@@ -441,8 +441,10 @@ struct App {
     names: eco::OpeningNames,
     label_cache: RefCell<Option<(LabelKey, Option<(String, String)>)>>,
     sounds: Option<SoundBank>,
+    /// Re-read your sound files on the next frame (the main loop does it; loading is async).
+    reload_sounds: bool,
     /// Cues waiting to be played (they land with the sliding piece): (when, cue).
-    queued: Vec<(f64, Cue)>,
+    queued: Vec<(f64, Cue, Option<Square>)>,
     seen: Option<Seen>,
     anim: Option<MoveAnim>,
     confetti: Vec<Confetti>,
@@ -499,6 +501,7 @@ impl App {
             names: eco::OpeningNames::load(),
             label_cache: RefCell::new(None),
             sounds: None,
+            reload_sounds: false,
             queued: Vec::new(),
             seen: None,
             anim: None,
@@ -711,7 +714,7 @@ impl App {
                 Some(t) if now - t >= MATCH_PAUSE && index + 1 < m.games_total => {
                     let next = m.new_game(index + 1);
                     m.finished.push(std::mem::replace(&mut self.game, next));
-                    self.queued.push((now, Cue::Start));
+                    self.queued.push((now, Cue::Start, None));
                     m.requested_at = None;
                     m.ended_at = None;
                     // Someone browsing the game that just ended keeps looking at it.
@@ -1022,13 +1025,81 @@ impl App {
 
     /// Play a cue in the chosen sound design (if sound is on).
     fn cue(&mut self, cue: Cue) {
+        self.cue_on(cue, None);
+    }
+
+    /// Play a cue that lands on a square (moves sound like where the piece lands).
+    fn cue_on(&mut self, cue: Cue, square: Option<Square>) {
         if let (Some(design), Some(bank)) = (self.settings.sound, self.sounds.as_mut()) {
-            bank.play(design, cue, self.settings.sound_volume);
+            bank.play(design, cue, square, self.settings.sound_volume);
         }
     }
 
+    /// The sound switch's label: the current design, or "Sound off".
+    fn sound_label(&self) -> String {
+        match self.settings.sound {
+            Some(sound::CUSTOM) => "\u{266A} Custom".to_string(),
+            Some(d) => format!("\u{266A} {}", sound::DESIGNS[d.min(sound::DESIGNS.len() - 1)].name),
+            None => "Sound off".to_string(),
+        }
+    }
+
+    fn has_custom_sounds(&self) -> bool {
+        self.sounds.as_ref().is_some_and(|b| b.custom_count() > 0)
+    }
+
+    /// Next sound: Felt -> Custom (when you have files) -> off -> Felt, previewed and saved.
+    fn cycle_sound(&mut self) {
+        // Felt -> Custom (when you have files) -> off -> Felt.
+        let n = sound::DESIGNS.len();
+        let custom = self.has_custom_sounds();
+        self.settings.sound = match self.settings.sound {
+            Some(d) if d + 1 < n => Some(d + 1),
+            Some(d) if d + 1 == n && custom => Some(sound::CUSTOM),
+            Some(_) => None,
+            None => Some(0),
+        };
+        self.save_settings();
+        match self.settings.sound {
+            Some(d) => {
+                self.preview_sound();
+                let name = if d == sound::CUSTOM { "Custom" } else { sound::DESIGNS[d].name };
+                self.notify(format!("Sound: {name}  (S to switch)"), false);
+            }
+            None => self.notify("Sound off  (S to switch)", false),
+        }
+    }
+
+    /// Show the custom sounds folder in Finder (creating it, with a note on what goes in it)
+    /// and re-read it when the app comes back into focus.
+    fn open_sounds_folder(&mut self) {
+        let Some(dir) = sound::custom_dir() else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        let readme = dir.join("README.txt");
+        if !readme.exists() {
+            let names: Vec<String> = Cue::ALL.iter().map(|&c| format!("  {}", sound::file_names(c).join(" or "))).collect();
+            let text = format!(
+                "Put your own sound files here and choose \"Custom\" in OpenChess's sound settings.\n\
+                 Name each file after the sound it replaces (any of .wav .mp3 .m4a .ogg .flac .aiff):\n\n{}\n\n\
+                 Sounds you don't provide use the built-in Felt sounds. Files here stay on this computer.\n",
+                names.join("\n")
+            );
+            let _ = std::fs::write(&readme, text);
+        }
+        let _ = std::process::Command::new("open").arg(&dir).spawn();
+        self.reload_sounds = true;
+        self.notify("Add files there, then come back: they're read again automatically", false);
+    }
+
+    /// A move, a capture and a check in the current sound.
+    fn preview_sound(&mut self) {
+        let now = get_time();
+        // e4, then a capture on d5, then a check: three different squares.
+        self.queued.extend([(now, Cue::Move, Some(28)), (now + 0.32, Cue::Capture, Some(35)), (now + 0.7, Cue::Check, None)]);
+    }
+
     fn cue_later(&mut self, delay: f64, cue: Cue) {
-        self.queued.push((get_time() + delay, cue));
+        self.queued.push((get_time() + delay, cue, None));
     }
 
     /// Confetti bursting up from the bottom corners of the board.
@@ -1059,10 +1130,10 @@ impl App {
     /// click, games end with a chime, lessons celebrate.
     fn update_feedback(&mut self) {
         let now = get_time();
-        let due: Vec<Cue> = self.queued.iter().filter(|(t, _)| *t <= now).map(|&(_, c)| c).collect();
-        self.queued.retain(|(t, _)| *t > now);
-        for c in due {
-            self.cue(c);
+        let due: Vec<(Cue, Option<Square>)> = self.queued.iter().filter(|(t, _, _)| *t <= now).map(|&(_, c, s)| (c, s)).collect();
+        self.queued.retain(|(t, _, _)| *t > now);
+        for (c, s) in due {
+            self.cue_on(c, s);
         }
 
         // Confetti physics.
@@ -1094,13 +1165,16 @@ impl App {
             let before = self.game.position_at(len - 1);
             let m = self.game.moves()[len - 1];
             let after = *self.game.position();
-            let cue = move_cue(&before, m, &after);
+            let mut cue = move_cue(&before, m, &after);
+            if cue == Cue::Move && self.is_opponent(before.side_to_move) {
+                cue = Cue::MoveOpponent;
+            }
             if self.is_live() && !self.dropped {
                 self.anim = Some(MoveAnim { before, after, mv: m, start: now });
                 delay = ANIM_SECS * 0.85;
-                self.cue_later(delay, cue);
+                self.queued.push((now + delay, cue, Some(m.to)));
             } else {
-                self.cue(cue);
+                self.cue_on(cue, Some(m.to));
             }
         } else if seen.view.0 == view.0 && !self.is_live() || (seen.view != view && seen.len == len) {
             // Browsing: stepping forward slides the move in, stepping back just clicks.
@@ -1112,9 +1186,10 @@ impl App {
                 let after = g.position_at(view.1);
                 let cue = move_cue(&before, m, &after);
                 self.anim = Some(MoveAnim { before, after, mv: m, start: now });
-                self.cue_later(ANIM_SECS * 0.85, cue);
+                self.queued.push((now + ANIM_SECS * 0.85, cue, Some(m.to)));
             } else if view.1 + 1 == seen.view.1 {
-                self.cue(Cue::Move);
+                let m = self.shown_game().moves().get(view.1).copied();
+                self.cue_on(Cue::Move, m.map(|m| m.from));
             }
         }
         self.dropped = false;
@@ -1160,6 +1235,18 @@ impl App {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// Whether a move by `side` is the other side's (the bot, the lesson's replies, or either
+    /// bot in a match); in free play every move is the player's.
+    fn is_opponent(&self, side: Side) -> bool {
+        if let Some(ls) = &self.lesson {
+            side != ls.opening.side
+        } else if let Some(bg) = &self.bot_game {
+            side != bg.human
+        } else {
+            self.bot_match.is_some()
         }
     }
 
@@ -1434,6 +1521,9 @@ impl App {
                 if t != sel && self.can_move(sel, t) {
                     self.dropped = true;
                     self.try_move(sel, t);
+                } else if t != sel && self.game.position().piece_at(t).is_none_or(|p| p.color != self.game.position().side_to_move) {
+                    // Dropped on a square it can't go to: buzz.
+                    self.cue(Cue::Illegal);
                 } else if t == sel && self.press_on_selected {
                     // Clicking a selected piece again deselects it.
                     self.selected = None;
@@ -1443,6 +1533,9 @@ impl App {
     }
 
     fn handle_shortcuts(&mut self) {
+        if is_key_pressed(KeyCode::S) {
+            self.cycle_sound();
+        }
         if is_key_pressed(KeyCode::F) {
             self.flipped = !self.flipped;
         }
@@ -2227,14 +2320,19 @@ impl App {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
+        // Second row in thirds: paste (or flip), the sound switch, settings.
+        let tw = (inner_w - 12.0) / 3.0;
         if in_bot_game || match_over.is_some() {
-            if self.quiet_button(l, "Flip board (F)", x, qy + qh, bw, qh) {
+            if self.quiet_button(l, "Flip (F)", x, qy + qh, tw, qh) {
                 self.flipped = !self.flipped;
             }
-        } else if self.quiet_button(l, "Paste game", x, qy + qh, bw, qh) {
+        } else if self.quiet_button(l, "Paste", x, qy + qh, tw, qh) {
             self.paste();
         }
-        if self.quiet_button(l, "Settings", x2, qy + qh, bw, qh) {
+        if self.quiet_button(l, &self.sound_label(), x + tw + 6.0, qy + qh, tw, qh) {
+            self.cycle_sound();
+        }
+        if self.quiet_button(l, "Settings", x + 2.0 * (tw + 6.0), qy + qh, tw, qh) {
             self.show_settings = true;
         }
         let my = 638.0;
@@ -2423,31 +2521,12 @@ impl App {
             changed = true;
         }
 
-        // Sound: a design (or off), previewed when picked, and the volume.
+        // Sound: the volume beside the heading, the designs, then your own files.
         y += 58.0;
         self.text(l, "Sound", x, y, 15.0, TEXT_DIM);
-        if let Some(d) = self.settings.sound {
-            let blurb = sound::DESIGNS[d].blurb;
-            let bw = self.text_width(l, blurb, 13.0) / l.s;
-            self.text(l, blurb, x + inner_w - bw, y, 13.0, TEXT_DIM);
-        }
-        let names: Vec<(Option<usize>, &str)> =
-            std::iter::once((None, "Off")).chain(sound::DESIGNS.iter().enumerate().map(|(i, d)| (Some(i), d.name))).collect();
-        let cw = (inner_w - (names.len() - 1) as f32 * gap) / names.len() as f32;
-        for (k, (choice, name)) in names.into_iter().enumerate() {
-            if self.choice_button(l, name, x + k as f32 * (cw + gap), y + 10.0, cw, 32.0, self.settings.sound == choice) && self.settings.sound != choice {
-                self.settings.sound = choice;
-                changed = true;
-                // Preview: a move, a capture, a check.
-                let now = get_time();
-                self.queued.extend([(now, Cue::Move), (now + 0.28, Cue::Capture), (now + 0.62, Cue::Check)]);
-            }
-        }
         if self.settings.sound.is_some() {
-            let vy = y + 62.0;
-            self.text(l, "Volume", x, vy + 5.0, 14.0, TEXT_DIM);
             let before = self.settings.sound_volume;
-            let after = self.volume_slider(l, x + 64.0, vy, inner_w - 64.0, before);
+            let after = self.volume_slider(l, x + 110.0, y - 8.0, inner_w - 110.0, before);
             if after != before {
                 self.settings.sound_volume = after;
             }
@@ -2456,7 +2535,34 @@ impl App {
                 changed = true;
             }
         }
-
+        let names: Vec<(Option<usize>, &str)> =
+            std::iter::once((None, "Off")).chain(sound::DESIGNS.iter().enumerate().map(|(i, d)| (Some(i), d.name))).collect();
+        let cw = (inner_w - (names.len() - 1) as f32 * gap) / names.len() as f32;
+        for (k, (choice, name)) in names.into_iter().enumerate() {
+            if self.choice_button(l, name, x + k as f32 * (cw + gap), y + 10.0, cw, 32.0, self.settings.sound == choice) && self.settings.sound != choice {
+                self.settings.sound = choice;
+                changed = true;
+                self.preview_sound();
+            }
+        }
+        // Your own files: pick them, or open the folder to add some.
+        let count = self.sounds.as_ref().map_or(0, |b| b.custom_count());
+        let row = y + 50.0;
+        let fw = 128.0;
+        if count > 0 {
+            if self.choice_button(l, "Custom", x, row, inner_w - fw - gap, 32.0, self.settings.sound == Some(sound::CUSTOM))
+                && self.settings.sound != Some(sound::CUSTOM)
+            {
+                self.settings.sound = Some(sound::CUSTOM);
+                changed = true;
+                self.preview_sound();
+            }
+        } else {
+            self.text(l, "Use your own sound files", x, row + 21.0, 14.0, TEXT_DIM);
+        }
+        if self.quiet_button(l, "Open folder", x + inner_w - fw, row, fw, 32.0) {
+            self.open_sounds_folder();
+        }
         if changed {
             self.save_settings();
         }
@@ -3226,11 +3332,15 @@ impl App {
         if self.button(l, "Restart part", x2, by, bw, bh) {
             self.lesson_restart_chapter();
         }
-        if self.quiet_button(l, "Copy PGN", x, by + 50.0, bw, 34.0) {
+        let tw = (inner_w - 12.0) / 3.0;
+        if self.quiet_button(l, "Copy PGN", x, by + 50.0, tw, 34.0) {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        if self.quiet_button(l, "Settings", x2, by + 50.0, bw, 34.0) {
+        if self.quiet_button(l, &self.sound_label(), x + tw + 6.0, by + 50.0, tw, 34.0) {
+            self.cycle_sound();
+        }
+        if self.quiet_button(l, "Settings", x + 2.0 * (tw + 6.0), by + 50.0, tw, 34.0) {
             self.show_settings = true;
         }
         if self.button(l, "Learn \u{00B7} Practice \u{00B7} Play", x, by + 104.0, inner_w, bh) {
@@ -3438,6 +3548,7 @@ async fn main() {
     }
 
     let mut frame = 0;
+    let mut settings_were_open = false;
     loop {
         clear_background(BG);
         let l = Layout::current();
@@ -3448,6 +3559,17 @@ async fn main() {
         app.update_lesson();
         app.update_analysis();
         app.update_feedback();
+        // Your sound files are read again when Settings opens, and on the first click after
+        // "Open folder" (you have been away adding files).
+        let settings_opened = app.show_settings && !settings_were_open;
+        settings_were_open = app.show_settings;
+        let back_from_folder = app.reload_sounds && is_mouse_button_pressed(MouseButton::Left);
+        if settings_opened || back_from_folder {
+            app.reload_sounds = false;
+            if let Some(bank) = app.sounds.as_mut() {
+                bank.reload_custom().await;
+            }
+        }
         app.draw_eval_bar(&l);
         app.draw_board(&l);
         app.draw_panel(&l);
