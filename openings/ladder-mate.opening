@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "name": "Ladder Mate",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "Two rooks mate on their own: one cuts the king off, the other checks, and they climb the board like a ladder.",
+  "fen": "8/8/8/4k3/8/8/8/R3K2R w - - 0 1",
+  "main": [
+    {
+      "move": "Ra4",
+      "say": "Cut the king off from the bottom half.",
+      "marks": [
+        "a4",
+        "h4"
+      ]
+    },
+    {
+      "move": "Kf5",
+      "say": "The king heads for the other rook."
+    },
+    {
+      "move": "Rh5+",
+      "say": "Check: the king must go up another rank."
+    },
+    {
+      "move": "Kg6",
+      "say": "The king attacks the rook."
+    },
+    {
+      "move": "Rb5",
+      "say": "Move the rook to the far side, still cutting off the 5th rank."
+    },
+    "Kf6",
+    {
+      "move": "Ra6+",
+      "say": "The other rook checks. The ladder climbs."
+    },
+    "Ke7",
+    {
+      "move": "Rb7+",
+      "say": "Check again."
+    },
+    "Kd8",
+    {
+      "move": "Ra8#",
+      "say": "Checkmate on the back rank."
+    }
+  ]
+}

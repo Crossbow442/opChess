@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "name": "Grünfeld Defense",
+  "side": "black",
+  "intro": "3...d5 lets White build a big center, then attacks it with the g7 bishop, ...c5 and the pieces. Dynamic and very concrete.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Develop."},
+    {"move": "c4", "say": "White grabs space."},
+    {"move": "g6", "say": "Prepare the fianchetto."},
+    {"move": "Nc3", "say": "White prepares e4."},
+    {"move": "d5", "say": "The Grünfeld: strike before e4."}
+  ],
+  "branches": [
+    {
+      "name": "Exchange Variation",
+      "intro": "White trades on d5 and builds a pawn center. Black attacks it with ...c5 and the bishop.",
+      "moves": [
+        {"move": "cxd5", "say": "White trades."},
+        {"move": "Nxd5", "say": "Retake."},
+        {"move": "e4", "say": "White kicks the knight."},
+        {"move": "Nxc3", "say": "Trade knights."},
+        {"move": "bxc3", "say": "White has a big center."},
+        {"move": "Bg7", "say": "The bishop hits c3 and d4.", "arrows": ["g7c3"]},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "c5", "say": "Strike at d4."},
+        {"move": "Rb1", "say": "White's rook eyes b7."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "cxd4", "say": "Trade."},
+        {"move": "cxd4", "say": "White retakes."},
+        {"move": "Qa5+", "say": "Check, aiming at a2."},
+        {"move": "Bd2", "say": "White blocks."},
+        {"move": "Qxa2", "say": "Grab the a-pawn."},
+        {"move": "O-O", "say": "White has play for the pawn."}
+      ]
+    },
+    {
+      "name": "Russian System",
+      "intro": "4.Nf3 and 5.Qb3 pressure d5. Black gives up the center and hits it with pieces.",
+      "moves": [
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "Qb3", "say": "White attacks d5."},
+        {"move": "dxc4", "say": "Take."},
+        {"move": "Qxc4", "say": "White retakes."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "e4", "say": "White takes the center."},
+        {"move": "Bg4", "say": "The Smyslov: pin the knight."},
+        {"move": "Be3", "say": "White develops."},
+        {"move": "Nfd7", "say": "The knight heads for b6."},
+        {"move": "Qb3", "say": "White eyes b7."},
+        {"move": "Nb6", "say": "Hit the center from b6."}
+      ]
+    },
+    {
+      "name": "4.Bf4",
+      "intro": "White develops the bishop early and plays e3. Black hits back with ...c5.",
+      "moves": [
+        {"move": "Bf4", "say": "White develops."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "e3", "say": "Solid."},
+        {"move": "c5", "say": "Strike at d4."},
+        {"move": "dxc5", "say": "White takes."},
+        {"move": "Qa5", "say": "Pin c3 and get the pawn back."},
+        {"move": "Rc1", "say": "White guards c3."},
+        {"move": "dxc4", "say": "Take."},
+        {"move": "Bxc4", "say": "White retakes."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Qxc5", "say": "Win the pawn back. Black is fine."}
+      ]
+    }
+  ]
+}

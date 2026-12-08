@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "name": "Réti Opening",
+  "side": "white",
+  "intro": "1.Nf3 and 2.c4 attack the center from the flanks. White fianchettoes and lets Black take space, then strikes at it.",
+  "main": [
+    {"move": "Nf3", "say": "Develop and keep every option open."},
+    "d5",
+    {"move": "c4", "say": "The Réti: hit d5 from the side.", "arrows": ["c4d5"]}
+  ],
+  "branches": [
+    {
+      "name": "Advance 2...d4",
+      "intro": "Black pushes past and grabs space. White plays a Benoni with an extra move.",
+      "moves": [
+        "d4",
+        {"move": "g3", "say": "Fianchetto: the bishop will press on Black's queenside."},
+        "Nc6",
+        {"move": "Bg2", "say": "The long diagonal."},
+        "e5",
+        {"move": "d3", "say": "Control e4 and free the c1 bishop."},
+        "Nf6",
+        {"move": "O-O", "say": "Castle."},
+        "Be7",
+        {"move": "e3", "say": "Challenge the d4 pawn."},
+        "O-O",
+        {"move": "exd4", "say": "Trade."},
+        "exd4",
+        {"move": "Re1", "say": "The rook on the open e-file."}
+      ]
+    },
+    {
+      "name": "Against ...c6",
+      "intro": "Black holds d5 with ...c6. White fianchettoes both bishops.",
+      "moves": [
+        "c6",
+        {"move": "b3", "say": "Prepare Bb2."},
+        "Nf6",
+        {"move": "g3", "say": "Fianchetto on the kingside too."},
+        "Bf5",
+        {"move": "Bb2", "say": "The bishop on the long diagonal.", "arrows": ["b2h8"]},
+        "e6",
+        {"move": "Bg2", "say": "Both bishops point at the center."},
+        "Nbd7",
+        {"move": "O-O", "say": "Castle."},
+        "h6",
+        {"move": "d3", "say": "Control e4."},
+        "Be7",
+        {"move": "Nbd2", "say": "Develop."},
+        "O-O"
+      ]
+    },
+    {
+      "name": "Against ...e6",
+      "intro": "Black plays a Queen's Gambit setup. White fianchettoes and pressures d5.",
+      "moves": [
+        "e6",
+        {"move": "g3", "say": "Fianchetto."},
+        "Nf6",
+        {"move": "Bg2", "say": "Press on d5."},
+        "Be7",
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "b3", "say": "Support c4 and prepare Bb2."},
+        "c5",
+        {"move": "Bb2", "say": "The second bishop."},
+        "Nc6",
+        {"move": "e3", "say": "Keep d4 under control."},
+        "b6",
+        {"move": "Nc3", "say": "More pressure on d5."},
+        "Bb7"
+      ]
+    }
+  ]
+}

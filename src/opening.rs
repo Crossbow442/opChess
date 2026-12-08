@@ -43,9 +43,75 @@ pub struct Line {
     pub branch_ply: usize,
 }
 
+/// Which tab of the Lessons list a file belongs to.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Category {
+    #[default]
+    Opening,
+    /// Traps, cheap tricks and gimmicky gambits.
+    Trap,
+    Endgame,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Opening, Category::Trap, Category::Endgame];
+
+    /// The value of the file's `"category"` field.
+    pub fn key(self) -> &'static str {
+        match self {
+            Category::Opening => "opening",
+            Category::Trap => "trap",
+            Category::Endgame => "endgame",
+        }
+    }
+
+    /// The tab title in the Lessons list.
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::Opening => "Openings",
+            Category::Trap => "Traps",
+            Category::Endgame => "Endgames",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Category> {
+        Category::ALL.into_iter().find(|c| c.key() == key)
+    }
+}
+
+/// What the student has to achieve from an endgame's start position, for endgame practice.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Goal {
+    Win,
+    Draw,
+}
+
+impl Goal {
+    pub fn from_key(key: &str) -> Option<Goal> {
+        match key {
+            "win" => Some(Goal::Win),
+            "draw" => Some(Goal::Draw),
+            _ => None,
+        }
+    }
+
+    /// "win", "hold the draw": what the student is asked to do.
+    pub fn task(self) -> &'static str {
+        match self {
+            Goal::Win => "win",
+            Goal::Draw => "hold the draw",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Opening {
     pub name: String,
+    /// The Lessons tab it is listed under.
+    pub category: Category,
+    /// The result the student's side should get from the start position. Endgames with a goal
+    /// are used for endgame practice against the engine.
+    pub goal: Option<Goal>,
     /// The side the student plays.
     pub side: Color,
     pub intro: String,
@@ -57,6 +123,20 @@ pub struct Opening {
 impl Opening {
     pub fn branch_count(&self) -> usize {
         self.lines.len() - 1
+    }
+
+    /// The lines that can be practised on their own (each has moves): every line but an empty
+    /// main line.
+    pub fn line_choices(&self) -> Vec<usize> {
+        (0..self.lines.len()).filter(|&i| !self.lines[i].steps.is_empty()).collect()
+    }
+
+    /// The lines "practise all" goes through: every branch, plus the main line unless it is
+    /// only the shared start of a branch (practising that branch covers it).
+    pub fn practice_lines(&self) -> Vec<usize> {
+        let main = &self.lines[0].steps;
+        let covered = self.lines[1..].iter().any(|l| l.steps.len() > main.len() && l.steps[..main.len()].iter().zip(main).all(|(a, b)| a.mv == b.mv));
+        self.line_choices().into_iter().filter(|&i| i != 0 || !covered).collect()
     }
 
     /// The side that plays the move at `ply` (counted from the start position).
@@ -95,7 +175,7 @@ impl Opening {
 pub fn parse(text: &str) -> Result<Opening, String> {
     let root: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
     let root = object(&root, "the file")?;
-    allow_keys(root, &["format", "name", "side", "intro", "fen", "main", "branches"], "the file")?;
+    allow_keys(root, &["format", "name", "category", "goal", "side", "intro", "fen", "main", "branches"], "the file")?;
 
     match root.get("format") {
         Some(Value::Number(n)) if n.as_u64().is_some_and(|v| (1..=FORMAT_VERSION).contains(&v)) => {}
@@ -114,6 +194,17 @@ pub fn parse(text: &str) -> Result<Opening, String> {
         Some("black") => Color::Black,
         Some(other) => return Err(format!("\"side\" must be \"white\" or \"black\", not \"{other}\"")),
         None => return Err("missing \"side\" (\"white\" or \"black\")".into()),
+    };
+    let category = match string(root, "category", "the file")? {
+        None => Category::Opening,
+        Some(c) => Category::from_key(&c).ok_or_else(|| {
+            let keys: Vec<String> = Category::ALL.iter().map(|c| format!("\"{}\"", c.key())).collect();
+            format!("\"category\" must be {}, not \"{c}\"", keys.join(", "))
+        })?,
+    };
+    let goal = match string(root, "goal", "the file")? {
+        None => None,
+        Some(g) => Some(Goal::from_key(&g).ok_or_else(|| format!("\"goal\" must be \"win\" or \"draw\", not \"{g}\""))?),
     };
     let intro = string(root, "intro", "the file")?.unwrap_or_default();
     let start = match string(root, "fen", "the file")? {
@@ -178,9 +269,9 @@ pub fn parse(text: &str) -> Result<Opening, String> {
         lines.push(Line { name, intro, steps, branch_ply: at });
     }
     if lines.iter().all(|l| l.steps.is_empty()) {
-        return Err("the opening has no moves: add a \"main\" line or some \"branches\"".into());
+        return Err("the file has no moves: add a \"main\" line or some \"branches\"".into());
     }
-    Ok(Opening { name, side, intro, start, lines })
+    Ok(Opening { name, category, goal, side, intro, start, lines })
 }
 
 fn object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
@@ -258,12 +349,58 @@ fn parse_arrow(text: &str) -> Option<(Square, Square)> {
     (from != to).then_some((from, to))
 }
 
+/// The same position seen in a mirror (files a and h swapped) and/or with the colours swapped
+/// (ranks flipped, White and Black exchanged, the other side to move). Either way the result
+/// with best play is the same, for the side that took the original side's place. `None` if
+/// castling rights would not survive the change.
+pub fn transform(pos: &Position, mirror: bool, swap: bool) -> Option<Position> {
+    let fen = pos.to_fen();
+    let f: Vec<&str> = fen.split_whitespace().collect();
+    if f.len() < 4 || ((mirror || swap) && f[2] != "-") {
+        return None;
+    }
+    let mut ranks: Vec<String> = f[0].split('/').map(String::from).collect();
+    let mut side = f[1].to_string();
+    let mut ep: Vec<char> = f[3].chars().collect();
+    if mirror {
+        for r in &mut ranks {
+            *r = r.chars().rev().collect();
+        }
+        if ep.len() == 2 {
+            ep[0] = (b'a' + b'h' - ep[0] as u8) as char;
+        }
+    }
+    if swap {
+        ranks.reverse();
+        for r in &mut ranks {
+            *r = r.chars().map(|c| if c.is_ascii_uppercase() { c.to_ascii_lowercase() } else { c.to_ascii_uppercase() }).collect();
+        }
+        side = if side == "w" { "b".into() } else { "w".into() };
+        if ep.len() == 2 {
+            ep[1] = if ep[1] == '3' { '6' } else { '3' };
+        }
+    }
+    let ep: String = ep.into_iter().collect();
+    Position::from_fen(&format!("{} {side} {} {ep} {}", ranks.join("/"), f[2], f[4..].join(" "))).ok()
+}
+
 // ---------------------------------------------------------------- the openings folder
 
 /// A file in the openings folder: the opening, or why it could not be read.
 pub struct Entry {
     pub file: String,
     pub opening: Result<Opening, String>,
+    /// The Lessons tab it is listed under. A broken file goes under the category it names, if
+    /// that much can be read, so its error shows up where its author will look for it.
+    pub category: Category,
+}
+
+/// The category a file names, read leniently (for files that fail to load).
+fn guess_category(text: &str) -> Category {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("category")?.as_str().and_then(Category::from_key))
+        .unwrap_or_default()
 }
 
 /// Where the openings live: `$CHESS_OPENINGS` if set, otherwise an `openings` folder next to
@@ -298,8 +435,17 @@ pub fn load_dir(dir: &Path) -> Result<Vec<Entry>, String> {
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == EXTENSION))
         .map(|p| {
             let file = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            let opening = std::fs::read_to_string(&p).map_err(|e| format!("cannot read: {e}")).and_then(|t| parse(&t));
-            Entry { file, opening }
+            let (opening, category) = match std::fs::read_to_string(&p) {
+                Ok(text) => match parse(&text) {
+                    Ok(o) => {
+                        let c = o.category;
+                        (Ok(o), c)
+                    }
+                    Err(e) => (Err(e), guess_category(&text)),
+                },
+                Err(e) => (Err(format!("cannot read: {e}")), Category::Opening),
+            };
+            Entry { file, opening, category }
         })
         .collect();
     entries.sort_by_cached_key(|e| match &e.opening {
@@ -347,8 +493,20 @@ pub enum Verdict {
     Wrong,
 }
 
+/// What a lesson covers.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// Every line, guided: the main line from the start, then each branch from where it leaves
+    /// its parent.
+    Learn,
+    /// From memory, each line from move 1: every line (`None`) or just one (an index into
+    /// `Opening::lines`).
+    Practice(Option<usize>),
+}
+
 pub struct Lesson {
     pub opening: Opening,
+    pub plan: Plan,
     pub chapters: Vec<Chapter>,
     pub chapter: usize,
     pub phase: Phase,
@@ -367,21 +525,23 @@ pub struct Lesson {
 const AUTO_HINT_AFTER: u32 = 2;
 
 impl Lesson {
-    /// The main line guided (practised too if there are no branches), then every branch
-    /// guided from where it starts and practised from the start.
-    pub fn new(opening: Opening) -> Lesson {
-        let mut chapters = Vec::new();
-        if !opening.lines[0].steps.is_empty() {
-            chapters.push(Chapter { line: 0, mode: Mode::Guided, from_ply: 0 });
-            if opening.lines.len() == 1 {
-                chapters.push(Chapter { line: 0, mode: Mode::Practice, from_ply: 0 });
-            }
-        }
-        for (i, line) in opening.lines.iter().enumerate().skip(1) {
-            chapters.push(Chapter { line: i, mode: Mode::Guided, from_ply: line.branch_ply });
-            chapters.push(Chapter { line: i, mode: Mode::Practice, from_ply: 0 });
-        }
-        Lesson { opening, chapters, chapter: 0, phase: Phase::Briefing, ply: 0, tries: 0, hint: 0, mistakes: 0, hints_used: 0 }
+    pub fn new(opening: Opening, plan: Plan) -> Lesson {
+        let chapters = match plan {
+            Plan::Learn => opening
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.steps.len() > l.branch_ply)
+                .map(|(i, l)| Chapter { line: i, mode: Mode::Guided, from_ply: l.branch_ply })
+                .collect(),
+            Plan::Practice(Some(i)) => vec![Chapter { line: i.min(opening.lines.len() - 1), mode: Mode::Practice, from_ply: 0 }],
+            Plan::Practice(None) => opening
+                .practice_lines()
+                .into_iter()
+                .map(|i| Chapter { line: i, mode: Mode::Practice, from_ply: 0 })
+                .collect(),
+        };
+        Lesson { opening, plan, chapters, chapter: 0, phase: Phase::Briefing, ply: 0, tries: 0, hint: 0, mistakes: 0, hints_used: 0 }
     }
 
     pub fn current(&self) -> Chapter {
@@ -591,6 +751,7 @@ mod tests {
             (r#"{"format":1,"name":"x","side":"white","main":["e4"],"branches":[{"name":"a","at":3,"moves":["e5"]}]}"#, "only has 1 moves"),
             (r#"{"format":1,"name":"x","side":"white","main":["e4"],"branches":[{"name":"a","moves":["Nf3"]}]}"#, "move 2 of branch \"a\""),
             (r#"{"format":1,"name":"x","side":"white","main":["e4"],"branches":[{"name":"a","moves":[]}]}"#, "has no moves"),
+            (r#"{"format":1,"name":"x","category":"traps","side":"white","main":["e4"]}"#, "\"category\" must be"),
         ];
         for (text, expected) in cases {
             let err = parse(text).err().unwrap_or_else(|| panic!("{text} should fail"));
@@ -599,41 +760,80 @@ mod tests {
     }
 
     #[test]
+    fn goals() {
+        assert_eq!(parse(ITALIAN).unwrap().goal, None);
+        let o = parse(r#"{"format":1,"name":"x","category":"endgame","goal":"draw","side":"black","fen":"8/8/8/5k2/P7/8/8/7K b - - 0 1","main":["Ke5"]}"#).unwrap();
+        assert_eq!(o.goal, Some(Goal::Draw));
+        let err = parse(r#"{"format":1,"name":"x","goal":"lose","side":"white","main":["e4"]}"#).unwrap_err();
+        assert!(err.contains("\"goal\" must be"), "{err}");
+    }
+
+    #[test]
+    fn transforms_keep_the_position() {
+        let pos = Position::from_fen("8/8/8/8/8/8/4P3/4K2k w - - 3 40").unwrap();
+        let fen = |m, s| transform(&pos, m, s).unwrap().to_fen();
+        assert_eq!(fen(false, false), pos.to_fen());
+        assert_eq!(fen(true, false), "8/8/8/8/8/8/3P4/k2K4 w - - 3 40");
+        assert_eq!(fen(false, true), "4k2K/4p3/8/8/8/8/8/8 b - - 3 40");
+        assert_eq!(fen(true, true), "K2k4/3p4/8/8/8/8/8/8 b - - 3 40");
+        let ep = Position::from_fen("4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1").unwrap();
+        assert_eq!(transform(&ep, true, true).unwrap().to_fen(), "3k4/8/8/3pP3/8/8/8/3K4 w - d6 0 1");
+        // Castling rights can't be mirrored.
+        assert!(transform(&Position::default(), true, false).is_none());
+        assert!(transform(&Position::default(), false, false).is_some());
+    }
+
+    #[test]
+    fn categories() {
+        assert_eq!(parse(ITALIAN).unwrap().category, Category::Opening);
+        let trap = r#"{"format":1,"name":"x","category":"trap","side":"white","main":["e4"]}"#;
+        assert_eq!(parse(trap).unwrap().category, Category::Trap);
+        // A broken file is still listed under the category it names.
+        assert_eq!(guess_category(r#"{"format":1,"category":"endgame","side":"white"}"#), Category::Endgame);
+        assert_eq!(guess_category("{"), Category::Opening);
+    }
+
+    #[test]
     fn branches_can_leave_the_main_line_early() {
         let o = parse(r#"{"format":1,"name":"x","side":"black","main":["e4","e5","Nf3"],"branches":[{"name":"KG","at":2,"moves":["f4","exf4"]}]}"#).unwrap();
         assert_eq!(o.movetext(&o.lines[1].steps), "1. e4 e5 2. f4 exf4");
         // A file with only branches has no main-line chapter.
         let o = parse(r#"{"format":1,"name":"x","side":"white","branches":[{"name":"a","moves":["e4"]},{"name":"b","moves":["d4"]}]}"#).unwrap();
-        let lesson = Lesson::new(o);
-        assert_eq!(lesson.chapters.len(), 4);
-        assert_eq!(lesson.chapters[0].line, 1);
+        let lesson = Lesson::new(o.clone(), Plan::Learn);
+        assert_eq!(lesson.chapters.iter().map(|c| c.line).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(Lesson::new(o, Plan::Practice(None)).chapters.len(), 2);
     }
 
     #[test]
     fn chapter_order() {
-        let lesson = Lesson::new(parse(ITALIAN).unwrap());
-        let order: Vec<(usize, Mode, usize)> = lesson.chapters.iter().map(|c| (c.line, c.mode, c.from_ply)).collect();
+        let order = |lesson: Lesson| lesson.chapters.iter().map(|c| (c.line, c.mode, c.from_ply)).collect::<Vec<_>>();
+        let o = parse(ITALIAN).unwrap();
+        // Learn: every line guided, each branch from where it starts.
         assert_eq!(
-            order,
-            vec![
-                (0, Mode::Guided, 0),
-                (1, Mode::Guided, 5),
-                (1, Mode::Practice, 0),
-                (2, Mode::Guided, 5),
-                (2, Mode::Practice, 0),
-                (3, Mode::Guided, 6),
-                (3, Mode::Practice, 0),
-            ]
+            order(Lesson::new(o.clone(), Plan::Learn)),
+            vec![(0, Mode::Guided, 0), (1, Mode::Guided, 5), (2, Mode::Guided, 5), (3, Mode::Guided, 6)]
         );
-        // Without branches the main line is practised too.
-        let lesson = Lesson::new(parse(r#"{"format":1,"name":"x","side":"white","main":["e4"]}"#).unwrap());
-        assert_eq!(lesson.chapters.iter().map(|c| c.mode).collect::<Vec<_>>(), vec![Mode::Guided, Mode::Practice]);
+        // Practise all: every line from move 1. The main line is only the branches' shared
+        // start here, so practising the branches covers it.
+        assert_eq!(o.practice_lines(), vec![1, 2, 3]);
+        assert_eq!(order(Lesson::new(o.clone(), Plan::Practice(None))), vec![(1, Mode::Practice, 0), (2, Mode::Practice, 0), (3, Mode::Practice, 0)]);
+        // Practise one line, the main line included.
+        assert_eq!(o.line_choices(), vec![0, 1, 2, 3]);
+        assert_eq!(order(Lesson::new(o.clone(), Plan::Practice(Some(0)))), vec![(0, Mode::Practice, 0)]);
+        assert_eq!(order(Lesson::new(o, Plan::Practice(Some(2)))), vec![(2, Mode::Practice, 0)]);
+        // A main line with moves of its own (a branch leaves it early) is practised too.
+        let o = parse(r#"{"format":1,"name":"x","side":"black","main":["e4","e5","Nf3"],"branches":[{"name":"KG","at":2,"moves":["f4"]}]}"#).unwrap();
+        assert_eq!(o.practice_lines(), vec![0, 1]);
+        // Without branches: the main line, learnt or practised.
+        let single = parse(r#"{"format":1,"name":"x","side":"white","main":["e4"]}"#).unwrap();
+        assert_eq!(order(Lesson::new(single.clone(), Plan::Learn)), vec![(0, Mode::Guided, 0)]);
+        assert_eq!(order(Lesson::new(single, Plan::Practice(None))), vec![(0, Mode::Practice, 0)]);
     }
 
     #[test]
     fn playing_through_a_lesson() {
         let o = parse(ITALIAN).unwrap();
-        let mut lesson = Lesson::new(o.clone());
+        let mut lesson = Lesson::new(o.clone(), Plan::Learn);
         assert_eq!(lesson.phase, Phase::Briefing);
         assert!(!lesson.student_turn());
 
@@ -665,7 +865,7 @@ mod tests {
         assert_eq!(lesson.phase, Phase::Done);
 
         // Giuoco Piano, practice: from the start, with hints.
-        lesson.next_chapter();
+        let mut lesson = Lesson::new(o.clone(), Plan::Practice(Some(1)));
         assert_eq!(lesson.current().mode, Mode::Practice);
         assert!(lesson.begin().is_empty());
         let wrong = Move { from: parse_square("a2").unwrap(), to: parse_square("a3").unwrap(), promotion: None };
@@ -688,7 +888,10 @@ mod tests {
         assert_eq!(lesson.phase, Phase::Done);
         assert_eq!((lesson.mistakes, lesson.hints_used), (2, 1));
 
-        // Skip to the end.
+        assert!(lesson.is_last_chapter());
+
+        // Skip to the end of a longer lesson.
+        let mut lesson = Lesson::new(o.clone(), Plan::Learn);
         while !lesson.is_last_chapter() {
             lesson.next_chapter();
         }

@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "name": "Stafford Gambit",
+  "category": "trap",
+  "side": "black",
+  "intro": "A gimmicky Petrov gambit full of traps. In the main trap, Black gives the queen and mates with two bishops.",
+  "main": [
+    "e4",
+    "e5",
+    "Nf3",
+    {
+      "move": "Nf6",
+      "say": "The Petrov."
+    },
+    "Nxe5",
+    {
+      "move": "Nc6",
+      "say": "The Stafford Gambit: offer the e-pawn too."
+    },
+    "Nxc6",
+    {
+      "move": "dxc6",
+      "say": "Retake toward the center; the bishops are free."
+    },
+    {
+      "move": "d3",
+      "say": "White plays solidly."
+    },
+    {
+      "move": "Bc5",
+      "say": "Aim at f2.",
+      "arrows": [
+        "c5f2"
+      ]
+    },
+    {
+      "move": "Bg5",
+      "say": "White pins the knight to the queen. A mistake."
+    },
+    {
+      "move": "Nxe4",
+      "say": "Unpin by giving the queen!"
+    },
+    {
+      "move": "Bxd8",
+      "say": "White takes the queen."
+    },
+    {
+      "move": "Bxf2+",
+      "say": "Check."
+    },
+    {
+      "move": "Ke2",
+      "say": "The only square."
+    },
+    {
+      "move": "Bg4#",
+      "say": "Checkmate with two bishops and a knight.",
+      "marks": [
+        "e2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "name": "Wrong Rook Pawn",
+  "category": "endgame",
+  "goal": "draw",
+  "side": "black",
+  "intro": "Rook pawn plus the wrong bishop: if the bishop can't cover the queening square, a king in the corner draws. Never leave it.",
+  "fen": "7k/8/6K1/7P/8/8/8/3B4 b - - 0 1",
+  "main": [
+    {
+      "move": "Kg8",
+      "say": "Shuffle between g8 and h8.",
+      "marks": [
+        "h8"
+      ]
+    },
+    {
+      "move": "Bb3+",
+      "say": "White checks."
+    },
+    {
+      "move": "Kh8",
+      "say": "Back to the corner."
+    },
+    {
+      "move": "Kf7",
+      "say": "White takes g8 away."
+    },
+    {
+      "move": "Kh7",
+      "say": "Use the squares you have."
+    },
+    {
+      "move": "Bc2+",
+      "say": "Another check."
+    },
+    {
+      "move": "Kh8",
+      "say": "Back to the corner."
+    },
+    {
+      "move": "h6",
+      "say": "Stalemate: White had no way through."
+    }
+  ]
+}

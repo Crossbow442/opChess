@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "name": "King's Gambit",
+  "side": "white",
+  "intro": "The romantic opening: 2.f4 offers a pawn to open the f-file and take the center. Expect sharp, attacking chess.",
+  "main": [
+    {"move": "e4", "say": "Take the center."},
+    "e5",
+    {"move": "f4", "say": "Offer the f-pawn to open lines against f7 and take the center.", "arrows": ["f4e5"]}
+  ],
+  "branches": [
+    {
+      "name": "Kieseritzky Gambit",
+      "intro": "Black takes and holds the pawn with ...g5. White attacks the chain with h4 and jumps into e5.",
+      "moves": [
+        {"move": "exf4", "say": "The King's Gambit Accepted."},
+        {"move": "Nf3", "say": "Develop and stop ...Qh4+.", "marks": ["h4"]},
+        {"move": "g5", "say": "Black defends f4 with a pawn."},
+        {"move": "h4", "say": "Attack the chain at once."},
+        {"move": "g4", "say": "Black kicks the knight."},
+        {"move": "Ne5", "say": "The Kieseritzky. The knight takes a central post."},
+        {"move": "Nf6", "say": "Black hits e4."},
+        {"move": "Nxg4", "say": "Take the g4 pawn back and trade off the f6 knight."},
+        {"move": "d5", "say": "Black strikes in the center."},
+        {"move": "Nxf6+", "say": "Trade knights with check."},
+        "Qxf6",
+        {"move": "Nc3", "say": "Develop with an attack on d5. Material is level; next, White aims to win f4."}
+      ]
+    },
+    {
+      "name": "Modern 3...d5",
+      "parent": "Kieseritzky Gambit",
+      "at": 5,
+      "intro": "Black gives the pawn back with 3...d5 for quick development.",
+      "moves": [
+        {"move": "d5", "say": "Black strikes in the center."},
+        {"move": "exd5", "say": "Take."},
+        {"move": "Nf6", "say": "Black plans to win d5 back."},
+        {"move": "Bb5+", "say": "Develop with check and hold the d5 pawn for now."},
+        "c6",
+        {"move": "dxc6", "say": "Take, so Black's knight goes to c6 instead of recapturing on d5."},
+        "Nxc6",
+        {"move": "d4", "say": "Take the center."},
+        {"move": "Bd6", "say": "Black protects f4."},
+        {"move": "O-O", "say": "Castle, adding the rook to the fight for f4."},
+        "O-O"
+      ]
+    },
+    {
+      "name": "Falkbeer Countergambit",
+      "intro": "Black declines with 2...d5 and answers 3.exd5 with 3...e4. This classic line is good for White; today Black usually prefers 3...exf4.",
+      "moves": [
+        {"move": "d5", "say": "The Falkbeer: counterattack instead of taking."},
+        {"move": "exd5", "say": "Take the pawn."},
+        {"move": "e4", "say": "Black's pawn cramps White and stops Nf3 from being comfortable."},
+        {"move": "d3", "say": "Undermine the e4 pawn at once."},
+        "Nf6",
+        {"move": "dxe4", "say": "Take the pawn."},
+        "Nxe4",
+        {"move": "Nf3", "say": "Develop."},
+        {"move": "Bc5", "say": "Black aims at g1, where White would like to castle."},
+        {"move": "Qe2", "say": "Pin the knight on e4 to Black's king.", "arrows": ["e2e4"]},
+        {"move": "Bf5", "say": "Black defends the knight."},
+        {"move": "Nc3", "say": "Attack the pinned knight again."}
+      ]
+    },
+    {
+      "name": "Declined 2...Bc5",
+      "intro": "Black declines with 2...Bc5, keeping White's king from castling short. Beware: 3.fxe5?? Qh4+ loses.",
+      "moves": [
+        {"move": "Bc5", "say": "The bishop eyes g1. 3.fxe5?? now loses to 3...Qh4+.", "arrows": ["c5g1"]},
+        {"move": "Nf3", "say": "Develop first."},
+        "d6",
+        {"move": "Nc3", "say": "Develop."},
+        "Nf6",
+        {"move": "Bc4", "say": "Aim at f7."},
+        "Nc6",
+        {"move": "d3", "say": "Guard e4 and free the c1 bishop."},
+        {"move": "exf4", "say": "Black finally takes the pawn."},
+        {"move": "Bxf4", "say": "Retake. The bishop is active and the f-file is half-open."},
+        "O-O",
+        {"move": "Qd2", "say": "Connect the rooks. White can castle long and push on the kingside."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "Lasker Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "In the Albin Countergambit, a pawn marches all the way down and promotes to a knight with check.",
+  "main": [
+    "d4",
+    "d5",
+    "c4",
+    {
+      "move": "e5",
+      "say": "The Albin Countergambit."
+    },
+    "dxe5",
+    {
+      "move": "d4",
+      "say": "The pawn cramps White."
+    },
+    {
+      "move": "e3",
+      "say": "White hits it."
+    },
+    {
+      "move": "Bb4+",
+      "say": "Check."
+    },
+    {
+      "move": "Bd2",
+      "say": "White blocks."
+    },
+    {
+      "move": "dxe3",
+      "say": "Attack f2 and the bishop."
+    },
+    {
+      "move": "Bxb4",
+      "say": "White takes the bishop. A mistake."
+    },
+    {
+      "move": "exf2+",
+      "say": "Check from the pawn."
+    },
+    {
+      "move": "Ke2",
+      "say": "The king steps up."
+    },
+    {
+      "move": "fxg1=N+",
+      "say": "Underpromote to a knight, with check!"
+    },
+    {
+      "move": "Rxg1",
+      "say": "White takes the knight."
+    },
+    {
+      "move": "Bg4+",
+      "say": "Check, and the queen on d1 falls.",
+      "arrows": [
+        "g4d1"
+      ]
+    },
+    {
+      "move": "Ke1",
+      "say": "The king steps back."
+    },
+    {
+      "move": "Qxd1+",
+      "say": "Win the queen with check. White's king will be hunted down."
+    }
+  ]
+}

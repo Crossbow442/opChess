@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "name": "Bishop and Knight Mate",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "The hardest basic mate. Mate is only possible in a corner the bishop controls: here a light corner, h1 or a8. Drive the king there and keep it boxed in.",
+  "fen": "6k1/8/5K2/4N3/8/8/8/1B6 w - - 0 1",
+  "main": [
+    {
+      "move": "Ng6",
+      "say": "The knight takes squares from the black king."
+    },
+    "Kh7",
+    {
+      "move": "Ba2",
+      "say": "The bishop heads for the a2-g8 diagonal."
+    },
+    "Kh6",
+    {
+      "move": "Bg8",
+      "say": "The bishop covers h7: the king is pushed down the h-file, toward h1."
+    },
+    "Kh5",
+    {
+      "move": "Ne5",
+      "say": "The knight comes back to the center."
+    },
+    "Kh4",
+    {
+      "move": "Bd5",
+      "say": "The bishop guards the light squares around the king."
+    },
+    "Kg3",
+    {
+      "move": "Nd3",
+      "say": "The knight covers f2 and e1."
+    },
+    "Kg4",
+    {
+      "move": "Kg6",
+      "say": "Your king follows."
+    },
+    "Kh4",
+    "Bf3",
+    "Kg3",
+    {
+      "move": "Be2",
+      "say": "Keep the king on the h-file and near h1."
+    },
+    "Kh4",
+    {
+      "move": "Kh6",
+      "say": "Your king steps closer."
+    },
+    "Kg3",
+    "Kh5",
+    "Kh3",
+    {
+      "move": "Bg4+",
+      "say": "The bishop takes away h3 and f3."
+    },
+    "Kg3",
+    {
+      "move": "Kg5",
+      "say": "The kings face each other."
+    },
+    "Kh2",
+    "Kh4",
+    "Kg2",
+    {
+      "move": "Be2",
+      "say": "The bishop covers the light squares near the corner."
+    },
+    "Kh2",
+    {
+      "move": "Nf4",
+      "say": "The knight takes g2 and h3."
+    },
+    "Kg1",
+    {
+      "move": "Kg3",
+      "say": "Your king takes f2 and g2."
+    },
+    "Kh1",
+    {
+      "move": "Bc4",
+      "say": "The bishop gets ready to check on the long diagonal."
+    },
+    "Kg1",
+    {
+      "move": "Nh3+",
+      "say": "The knight covers g1."
+    },
+    "Kh1",
+    {
+      "move": "Bd5#",
+      "say": "Checkmate in the light corner."
+    }
+  ]
+}

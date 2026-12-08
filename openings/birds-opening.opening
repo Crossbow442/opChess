@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "name": "Bird's Opening",
+  "side": "white",
+  "intro": "1.f4 controls e5 and gives White a Dutch Defense with an extra move. A surprise weapon with a clear kingside plan, though a little loosening for White.",
+  "main": [
+    {"move": "f4", "say": "Bird's Opening: control e5.", "marks": ["e5"]}
+  ],
+  "branches": [
+    {
+      "name": "Against 1...d5",
+      "intro": "White plays a Leningrad Dutch setup with an extra tempo, and aims the queen at the kingside.",
+      "moves": [
+        "d5",
+        {"move": "Nf3", "say": "Develop and control e5."},
+        "Nf6",
+        {"move": "e3", "say": "Free the f1 bishop."},
+        "g6",
+        {"move": "Be2", "say": "Develop."},
+        "Bg7",
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "d3", "say": "Control e4; the e3-e4 push can come later."},
+        "c5",
+        {"move": "Qe1", "say": "The queen heads for h4.", "arrows": ["e1h4"]},
+        "Nc6",
+        {"move": "Qh4", "say": "The queen eyes Black's king. Ng5 and f5 can follow."}
+      ]
+    },
+    {
+      "name": "From's Gambit",
+      "intro": "1...e5 offers a pawn. Know the trap: 4.Nc3?? Qh4+ 5.g3 Qxg3+ 6.hxg3 Bxg3 is mate.",
+      "moves": [
+        {"move": "e5", "say": "From's Gambit."},
+        {"move": "fxe5", "say": "Take the pawn."},
+        "d6",
+        {"move": "exd6", "say": "Take again."},
+        {"move": "Bxd6", "say": "Black's bishop aims at g3 and h2."},
+        {"move": "Nf3", "say": "Stop ...Qh4+. This move is essential.", "marks": ["h4"]},
+        {"move": "g5", "say": "Black kicks the knight."},
+        {"move": "g3", "say": "Keep the h4 square covered."},
+        "g4",
+        {"move": "Nh4", "say": "The knight sits on the rim, but it's safe."},
+        "Ne7",
+        {"move": "d4", "say": "Take the center."},
+        "Ng6",
+        {"move": "Nxg6", "say": "Trade the knight before it gets active."},
+        "hxg6",
+        {"move": "Qd3", "say": "Guard g3. White is a pawn up and must finish development."}
+      ]
+    }
+  ]
+}

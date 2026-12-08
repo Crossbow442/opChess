@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "name": "Blackburne Shilling Gambit",
+  "category": "trap",
+  "side": "black",
+  "intro": "A cheeky trap in the Italian. If White grabs the e5 pawn, Black's queen and knight crash through.",
+  "main": [
+    "e4",
+    "e5",
+    "Nf3",
+    "Nc6",
+    "Bc4",
+    {
+      "move": "Nd4",
+      "say": "The Shilling Gambit: leave e5 hanging."
+    },
+    {
+      "move": "Nxe5",
+      "say": "White takes. A mistake."
+    },
+    {
+      "move": "Qg5",
+      "say": "Attack the knight and g2.",
+      "arrows": [
+        "g5g2",
+        "g5e5"
+      ]
+    },
+    {
+      "move": "Nxf7",
+      "say": "White forks the queen and rook."
+    },
+    {
+      "move": "Qxg2",
+      "say": "Ignore it and attack the rook.",
+      "arrows": [
+        "g2h1"
+      ]
+    },
+    {
+      "move": "Rf1",
+      "say": "The rook runs."
+    },
+    {
+      "move": "Qxe4+",
+      "say": "Check, and the queen takes e4."
+    },
+    {
+      "move": "Be2",
+      "say": "White blocks."
+    },
+    {
+      "move": "Nf3#",
+      "say": "Smothered checkmate. The king can't move.",
+      "marks": [
+        "e1"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "The refutation 4.Nxd4",
+      "at": 6,
+      "intro": "Against a calm White, the gambit just loses a pawn's worth of time.",
+      "moves": [
+        {
+          "move": "Nxd4",
+          "say": "White trades."
+        },
+        {
+          "move": "exd4",
+          "say": "Retake."
+        },
+        {
+          "move": "O-O",
+          "say": "White castles; Black's d4 pawn is weak."
+        }
+      ]
+    }
+  ]
+}

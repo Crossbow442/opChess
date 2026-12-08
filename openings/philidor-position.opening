@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "name": "Philidor Position",
+  "category": "endgame",
+  "goal": "draw",
+  "side": "black",
+  "intro": "The key rook endgame draw. Keep your rook on the 6th rank until the pawn arrives there, then check from behind.",
+  "fen": "4k3/R7/1r6/3KP3/8/8/8/8 w - - 0 1",
+  "main": [
+    {
+      "move": "Rh7",
+      "say": "White waits."
+    },
+    {
+      "move": "Ra6",
+      "say": "Stay on the 6th rank: White's king can't come forward.",
+      "marks": [
+        "a6",
+        "h6"
+      ]
+    },
+    {
+      "move": "e6",
+      "say": "White pushes to make progress."
+    },
+    {
+      "move": "Ra1",
+      "say": "Now the rook goes far away, ready to check from behind.",
+      "arrows": [
+        "a6a1"
+      ]
+    },
+    {
+      "move": "Kd6",
+      "say": "White threatens Rh8#."
+    },
+    {
+      "move": "Rd1+",
+      "say": "Check from behind. White's king has no shelter.",
+      "arrows": [
+        "d1d6"
+      ]
+    },
+    {
+      "move": "Ke5",
+      "say": "The king steps away."
+    },
+    {
+      "move": "Re1+",
+      "say": "Keep checking."
+    },
+    {
+      "move": "Kd6",
+      "say": "Back again."
+    },
+    {
+      "move": "Rd1+",
+      "say": "Endless checks: it's a draw."
+    }
+  ]
+}

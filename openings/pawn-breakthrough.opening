@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "name": "Pawn Breakthrough",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "Three pawns against three, kings far away. A sacrifice in the middle lets one of White's pawns through.",
+  "fen": "6k1/ppp5/8/PPP5/8/8/8/6K1 w - - 0 1",
+  "main": [
+    {
+      "move": "b6",
+      "say": "Sacrifice the middle pawn!",
+      "arrows": [
+        "b5b6"
+      ]
+    },
+    {
+      "move": "axb6",
+      "say": "Black takes with the a-pawn."
+    },
+    {
+      "move": "c6",
+      "say": "Sacrifice again."
+    },
+    {
+      "move": "bxc6",
+      "say": "Black takes."
+    },
+    {
+      "move": "a6",
+      "say": "Now the a-pawn is free."
+    },
+    {
+      "move": "b5",
+      "say": "Black's pawns are too slow."
+    },
+    {
+      "move": "a7",
+      "say": "Nothing can stop it."
+    },
+    "b4",
+    {
+      "move": "a8=Q+",
+      "say": "A new queen, with check."
+    }
+  ],
+  "branches": [
+    {
+      "name": "1...cxb6",
+      "at": 1,
+      "intro": "If Black takes with the c-pawn, sacrifice on the other side.",
+      "moves": [
+        {
+          "move": "cxb6",
+          "say": "Black takes with the c-pawn."
+        },
+        {
+          "move": "a6",
+          "say": "Sacrifice the a-pawn."
+        },
+        {
+          "move": "bxa6",
+          "say": "Black takes."
+        },
+        {
+          "move": "c6",
+          "say": "The c-pawn is free."
+        },
+        "a5",
+        {
+          "move": "c7",
+          "say": "Unstoppable."
+        },
+        "a4",
+        {
+          "move": "c8=Q+",
+          "say": "A new queen, with check."
+        }
+      ]
+    }
+  ]
+}

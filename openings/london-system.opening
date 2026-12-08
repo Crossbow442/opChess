@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "London System",
+  "side": "white",
+  "intro": "A system rather than a sharp opening: d4, Bf4, e3, c3, Nf3 and Nbd2 against almost anything. Solid, with easy plans.",
+  "main": [
+    {"move": "d4", "say": "Take the center."},
+    "d5",
+    {"move": "Bf4", "say": "The London bishop, out before e3 shuts it in.", "arrows": ["f4b8"]},
+    "Nf6",
+    {"move": "e3", "say": "Build the pawn triangle and free the f1 bishop."}
+  ],
+  "branches": [
+    {
+      "name": "Against ...c5",
+      "intro": "Black hits d4 with ...c5. White holds it with c3 and builds the standard setup.",
+      "moves": [
+        {"move": "c5", "say": "Black hits d4."},
+        {"move": "c3", "say": "Support d4 with a pawn."},
+        "Nc6",
+        {"move": "Nd2", "say": "Develop, keeping f3 for the other knight."},
+        "e6",
+        {"move": "Ngf3", "say": "Develop."},
+        {"move": "Bd6", "say": "Black offers a bishop trade."},
+        {"move": "Bg3", "say": "Keep the bishop. If Black takes, the h-file opens for White."},
+        "O-O",
+        {"move": "Bd3", "say": "Aim at h7.", "arrows": ["d3h7"]}
+      ]
+    },
+    {
+      "name": "Against ...Bf5",
+      "intro": "Black copies with ...Bf5. White offers to trade the bishops.",
+      "moves": [
+        {"move": "Bf5", "say": "Black mirrors."},
+        {"move": "Bd3", "say": "Offer the trade."},
+        "Bxd3",
+        {"move": "Qxd3", "say": "Retake with the queen; it eyes b5 and h7."},
+        "e6",
+        {"move": "Nf3", "say": "Develop."},
+        "c5",
+        {"move": "c3", "say": "Hold d4."},
+        "Nc6",
+        {"move": "Nbd2", "say": "Develop toward e4."},
+        "Bd6",
+        {"move": "Bg3", "say": "Keep the bishop."},
+        "O-O",
+        {"move": "O-O", "say": "Castle. White plans e4."}
+      ]
+    },
+    {
+      "name": "Against ...g6",
+      "at": 1,
+      "intro": "Against a King's Indian setup, White keeps the London structure and adds h3 to give the bishop a retreat.",
+      "moves": [
+        "Nf6",
+        {"move": "Bf4", "say": "The London bishop."},
+        "g6",
+        {"move": "e3", "say": "The pawn triangle."},
+        "Bg7",
+        {"move": "Nf3", "say": "Develop."},
+        "O-O",
+        {"move": "Be2", "say": "A modest square; the bishop doesn't block anything."},
+        "d6",
+        {"move": "h3", "say": "Give the f4 bishop a retreat on h2 if ...Nh5 comes."},
+        "Nbd7",
+        {"move": "O-O", "say": "Castle. White has a sound, flexible position."}
+      ]
+    }
+  ]
+}

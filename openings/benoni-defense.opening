@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "name": "Benoni Defense",
+  "side": "black",
+  "intro": "The Modern Benoni. Black gives White a central majority in return for a queenside majority, the long diagonal and active play.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Develop."},
+    {"move": "c4", "say": "White grabs space."},
+    {"move": "c5", "say": "Strike at d4 at once."},
+    {"move": "d5", "say": "White pushes past."},
+    {"move": "e6", "say": "Undermine d5."},
+    {"move": "Nc3", "say": "White guards d5."},
+    {"move": "exd5", "say": "Trade."},
+    {"move": "cxd5", "say": "White's d5 pawn cramps Black."},
+    {"move": "d6", "say": "Stop d6 and free the bishop.", "marks": ["d6"]}
+  ],
+  "branches": [
+    {
+      "name": "Classical",
+      "intro": "White develops with e4, Nf3 and Be2. Black fianchettoes, plays ...Re8 and brings the knight to c7.",
+      "moves": [
+        {"move": "e4", "say": "White takes the center."},
+        {"move": "g6", "say": "Fianchetto."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bg7", "say": "The bishop on the long diagonal."},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Re8", "say": "Pressure e4."},
+        {"move": "Nd2", "say": "White guards e4 and eyes c4."},
+        {"move": "Na6", "say": "Head for c7."},
+        {"move": "f3", "say": "White holds e4."},
+        {"move": "Nc7", "say": "Support ...b5."},
+        {"move": "a4", "say": "White stops ...b5."},
+        {"move": "b6", "say": "Prepare ...a6 and ...Rb8."}
+      ]
+    },
+    {
+      "name": "Taimanov Attack",
+      "parent": "Classical",
+      "at": 12,
+      "intro": "7.f4 and 8.Bb5+ is White's most dangerous try. Black must block with the f6 knight.",
+      "moves": [
+        {"move": "f4", "say": "Three pawns abreast."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "Bb5+", "say": "White checks."},
+        {"move": "Nfd7", "say": "Block with this knight. 8...Nbd7? 9.e5! is crushing."},
+        {"move": "a4", "say": "White stops ...a6 and ...b5."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Na6", "say": "Head for b4."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Nb4", "say": "A strong outpost."}
+      ]
+    },
+    {
+      "name": "Fianchetto",
+      "intro": "White fianchettoes the king's bishop. Black plays ...Re8, ...Nbd7 and ...a6 for queenside play.",
+      "moves": [
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "g6", "say": "Fianchetto."},
+        {"move": "g3", "say": "White fianchettoes too."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "Bg2", "say": "White develops."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Re8", "say": "Pressure e4."},
+        {"move": "Nd2", "say": "White prepares Nc4."},
+        {"move": "Nbd7", "say": "Develop."},
+        {"move": "a4", "say": "White stops ...b5."},
+        {"move": "a6", "say": "Prepare ...Rb8 and ...b5."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "name": "Fishing Pole Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "In the Ruy Lopez, Black offers a knight on g4. If White takes it, the h-file opens and Black's queen mates on h1.",
+  "main": [
+    "e4",
+    "e5",
+    "Nf3",
+    "Nc6",
+    "Bb5",
+    {
+      "move": "Nf6",
+      "say": "The Berlin."
+    },
+    "O-O",
+    {
+      "move": "Ng4",
+      "say": "The bait: a knight on g4."
+    },
+    {
+      "move": "h3",
+      "say": "White kicks it."
+    },
+    {
+      "move": "h5",
+      "say": "Don't retreat! Offer the knight.",
+      "arrows": [
+        "h8h1"
+      ]
+    },
+    {
+      "move": "hxg4",
+      "say": "White takes the bait."
+    },
+    {
+      "move": "hxg4",
+      "say": "Now the h-file is open for the rook.",
+      "arrows": [
+        "h8h1"
+      ]
+    },
+    {
+      "move": "Ne1",
+      "say": "White's knight moves away from g4."
+    },
+    {
+      "move": "Qh4",
+      "say": "The queen joins on the h-file.",
+      "arrows": [
+        "h4h1"
+      ]
+    },
+    {
+      "move": "f3",
+      "say": "White tries to make room for the king."
+    },
+    {
+      "move": "g3",
+      "say": "Cover the escape squares.",
+      "marks": [
+        "f2",
+        "h2"
+      ]
+    },
+    {
+      "move": "Bxc6",
+      "say": "White has no defense."
+    },
+    {
+      "move": "Qh1#",
+      "say": "Checkmate, supported by the rook.",
+      "marks": [
+        "h1"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "7.Nxe5",
+      "at": 12,
+      "intro": "If White grabs e5 instead, the mate still comes, with a rook sacrifice on the way.",
+      "moves": [
+        {
+          "move": "Nxe5",
+          "say": "White takes a pawn."
+        },
+        {
+          "move": "Qh4",
+          "say": "Threaten mate on h2.",
+          "marks": [
+            "h2"
+          ]
+        },
+        {
+          "move": "f4",
+          "say": "White makes room."
+        },
+        {
+          "move": "g3",
+          "say": "Cut off the king again."
+        },
+        {
+          "move": "Qh5",
+          "say": "White offers a queen trade."
+        },
+        {
+          "move": "Rxh5",
+          "say": "Take it. The rook still guards the h-file."
+        },
+        {
+          "move": "Nf3",
+          "say": "White covers h2."
+        },
+        {
+          "move": "Qh1#",
+          "say": "Checkmate.",
+          "marks": [
+            "h1"
+          ]
+        }
+      ]
+    }
+  ]
+}

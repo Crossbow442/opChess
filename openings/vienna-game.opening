@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "name": "Vienna Game",
+  "side": "white",
+  "intro": "White plays 2.Nc3, guarding e4 first and keeping f4 in reserve. A flexible opening that can become a sharp gambit.",
+  "main": [
+    {"move": "e4", "say": "Take the center."},
+    "e5",
+    {"move": "Nc3", "say": "Develop and guard e4, keeping the f-pawn free for f4.", "arrows": ["f2f4"]}
+  ],
+  "branches": [
+    {
+      "name": "Vienna Gambit",
+      "intro": "Against 2...Nf6, White plays 3.f4 at once, a King's Gambit with an extra developed knight.",
+      "moves": [
+        {"move": "Nf6", "say": "Black develops and attacks e4."},
+        {"move": "f4", "say": "The Vienna Gambit. Strike at e5 with the f-pawn."},
+        {"move": "d5", "say": "Black hits back in the center, the main answer."},
+        {"move": "fxe5", "say": "Take, gaining space and kicking the knight."},
+        "Nxe4",
+        {"move": "Nf3", "say": "Develop and guard e5."},
+        "Be7",
+        {"move": "d4", "say": "Build a big center."},
+        "O-O",
+        {"move": "Bd3", "say": "Attack the e4 knight and aim at h7.", "arrows": ["d3h7"]},
+        {"move": "f5", "say": "Black supports the knight. White can now take en passant with exf6."}
+      ]
+    },
+    {
+      "name": "Vienna 2...Nc6 3.Bc4",
+      "intro": "Against 2...Nc6, White develops the bishop and keeps f4 for later.",
+      "moves": [
+        {"move": "Nc6", "say": "Black develops."},
+        {"move": "Bc4", "say": "Aim at f7."},
+        "Nf6",
+        {"move": "d3", "say": "Guard e4 and free the c1 bishop."},
+        {"move": "Bc5", "say": "Black's bishop eyes g1."},
+        {"move": "f4", "say": "Now the f-pawn goes, with e4 safely defended."},
+        "d6",
+        {"move": "Nf3", "say": "Develop and add pressure on e5."},
+        {"move": "Bg4", "say": "Black pins the knight."},
+        {"move": "Na4", "say": "Go after the c5 bishop, Black's best piece.", "arrows": ["a4c5"]},
+        {"move": "exf4", "say": "Black takes the f-pawn."},
+        {"move": "Nxc5", "say": "Take the bishop. White gets the bishop pair."},
+        "dxc5",
+        {"move": "Bxf4", "say": "Win the pawn back. Both bishops point at Black's position."}
+      ]
+    }
+  ]
+}

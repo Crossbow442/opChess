@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Petrov's Defense",
+  "side": "black",
+  "intro": "Also called the Petroff or Russian Game. Black answers 2.Nf3 by counterattacking e4. A very solid choice, trusted at the highest level.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "e5", "say": "Claim your share of the center."},
+    {"move": "Nf3", "say": "White attacks e5."},
+    {"move": "Nf6", "say": "Counterattack e4 instead of defending e5.", "arrows": ["f6e4"]}
+  ],
+  "branches": [
+    {
+      "name": "Classical 3.Nxe5",
+      "intro": "White takes on e5. Don't take back at once: kick the knight first with 3...d6.",
+      "moves": [
+        {"move": "Nxe5", "say": "White grabs the pawn."},
+        {"move": "d6", "say": "Kick the knight first. 3...Nxe4? 4.Qe2! is a well-known trap."},
+        {"move": "Nf3", "say": "The knight retreats."},
+        {"move": "Nxe4", "say": "Now win the pawn back. Material is equal."},
+        {"move": "d4", "say": "White takes space."},
+        {"move": "d5", "say": "Support the knight on e4 with a pawn."},
+        {"move": "Bd3", "say": "White develops and attacks the knight."},
+        {"move": "Nc6", "say": "Develop and pressure d4."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Be7", "say": "Prepare to castle."},
+        {"move": "c4", "say": "White strikes at d5, the knight's support."},
+        {"move": "Nb4", "say": "Chase the strong bishop on d3.", "arrows": ["b4d3"]},
+        {"move": "Be2", "say": "White keeps the bishop."},
+        {"move": "O-O", "say": "Castle. Black's position is solid and active."}
+      ]
+    },
+    {
+      "name": "Modern 5.Nc3",
+      "parent": "Classical 3.Nxe5",
+      "at": 8,
+      "intro": "After 4...Nxe4, White often plays 5.Nc3 to trade knights and castle queenside. Black stays calm and develops.",
+      "moves": [
+        {"move": "Nc3", "say": "White offers a knight trade."},
+        {"move": "Nxc3", "say": "Take it. White's pawns get doubled, but White gets open lines."},
+        {"move": "dxc3", "say": "White recaptures toward the open d-file."},
+        {"move": "Be7", "say": "Develop and get ready to castle."},
+        {"move": "Be3", "say": "White plans Qd2 and castling queenside."},
+        {"move": "Nc6", "say": "Develop the last minor piece."},
+        {"move": "Qd2", "say": "White connects with O-O-O in mind."},
+        {"move": "Be6", "say": "Develop the bishop. Black can castle either way."},
+        {"move": "O-O-O", "say": "White's king goes queenside."},
+        {"move": "Qd7", "say": "Connect the rooks. Black can castle long too, and the game is level."}
+      ]
+    },
+    {
+      "name": "Steinitz 3.d4",
+      "intro": "White opens the center with 3.d4 instead of taking on e5. Black takes on e4 and builds a strong outpost.",
+      "moves": [
+        {"move": "d4", "say": "White opens the center."},
+        {"move": "Nxe4", "say": "Take the center pawn."},
+        {"move": "Bd3", "say": "White develops and hits the knight."},
+        {"move": "d5", "say": "Support the knight with a pawn."},
+        {"move": "Nxe5", "say": "White wins the pawn back."},
+        {"move": "Nd7", "say": "Challenge the strong e5 knight."},
+        {"move": "Nxd7", "say": "White trades."},
+        {"move": "Bxd7", "say": "Recapture and develop."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Bd6", "say": "Develop, aiming at h2."},
+        {"move": "c4", "say": "White attacks d5."},
+        {"move": "c6", "say": "Hold d5 with a pawn. Black is well placed."}
+      ]
+    }
+  ]
+}

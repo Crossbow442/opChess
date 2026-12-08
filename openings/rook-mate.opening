@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "name": "Rook Mate",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "King and rook against king. The rook keeps the king on the back rank; your king comes alongside, then the rook mates.",
+  "fen": "4k3/7R/8/4K3/8/8/8/8 w - - 0 1",
+  "main": [
+    {
+      "move": "Kd6",
+      "say": "Bring the king up. The rook already holds the 7th rank.",
+      "marks": [
+        "a7",
+        "h7"
+      ]
+    },
+    "Kf8",
+    {
+      "move": "Ke6",
+      "say": "Follow the king."
+    },
+    "Kg8",
+    {
+      "move": "Rf7",
+      "say": "Take away f8 and keep the king in the corner."
+    },
+    "Kh8",
+    {
+      "move": "Kf6",
+      "say": "Walk the king up."
+    },
+    "Kg8",
+    {
+      "move": "Kg6",
+      "say": "Now the kings face each other."
+    },
+    "Kh8",
+    {
+      "move": "Rf8#",
+      "say": "Checkmate on the back rank."
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "name": "Scandinavian Defense",
+  "side": "black",
+  "intro": "1...d5 challenges e4 on move one. Simple and direct, with clear plans: easy to learn, and played at the top level.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "d5", "say": "Attack e4 at once.", "arrows": ["d5e4"]},
+    {"move": "exd5", "say": "White takes."}
+  ],
+  "branches": [
+    {
+      "name": "Main Line 3...Qa5",
+      "intro": "Black takes back with the queen. After 3.Nc3 it moves to a5, safe from attack and pinning the knight.",
+      "moves": [
+        {"move": "Qxd5", "say": "Take back with the queen."},
+        {"move": "Nc3", "say": "White develops with tempo on the queen."},
+        {"move": "Qa5", "say": "A safe square that pins the c3 knight.", "arrows": ["a5e1"]},
+        {"move": "d4", "say": "White takes the center."},
+        {"move": "Nf6", "say": "Develop."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bf5", "say": "The bishop comes out before ...e6."},
+        {"move": "Bc4", "say": "White develops."},
+        {"move": "e6", "say": "Build a solid structure."},
+        {"move": "Bd2", "say": "White unpins, threatening Nd5."},
+        {"move": "c6", "say": "Give the queen a retreat and cover d5.", "marks": ["d5"]},
+        {"move": "Qe2", "say": "White prepares O-O-O."},
+        {"move": "Bb4", "say": "Develop and pin. Black is solid."}
+      ]
+    },
+    {
+      "name": "Modern 3...Qd6",
+      "parent": "Main Line 3...Qa5",
+      "at": 5,
+      "intro": "The queen can also go to d6, a popular modern choice.",
+      "moves": [
+        {"move": "Qd6", "say": "The queen sits on d6, out of the way."},
+        {"move": "d4", "say": "White takes the center."},
+        {"move": "Nf6", "say": "Develop."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "a6", "say": "Keep White's pieces off b5."}
+      ]
+    },
+    {
+      "name": "Modern 2...Nf6",
+      "intro": "Black recaptures with the knight instead, avoiding early queen moves.",
+      "moves": [
+        {"move": "Nf6", "say": "Plan to take back with the knight."},
+        {"move": "d4", "say": "White takes the center."},
+        {"move": "Nxd5", "say": "Recapture."},
+        {"move": "c4", "say": "White kicks the knight."},
+        {"move": "Nb6", "say": "Retreat."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "g6", "say": "Fianchetto: the bishop will hit d4.", "arrows": ["g7d4"]},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "Bg7", "say": "The bishop eyes d4."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "O-O", "say": "Castle. Black pressures White's center."}
+      ]
+    }
+  ]
+}

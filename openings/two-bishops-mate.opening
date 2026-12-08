@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Two Bishops Mate",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "Side by side, two bishops make a wall the king can't cross. Push it to a corner with your king's help, then mate. Waiting moves avoid stalemate.",
+  "fen": "8/4k3/8/8/2B1KB2/8/8/8 w - - 0 1",
+  "main": [
+    {
+      "move": "Ke5",
+      "say": "Bring the king forward. The bishops already cut the board."
+    },
+    "Kd7",
+    {
+      "move": "Bb5+",
+      "say": "Check: the king is driven toward the queenside."
+    },
+    "Kc7",
+    {
+      "move": "Be3",
+      "say": "The bishop covers b6 and c5."
+    },
+    "Kd8",
+    {
+      "move": "Kd6",
+      "say": "The king joins in, taking c7, d7 and e7."
+    },
+    "Kc8",
+    {
+      "move": "Bb6",
+      "say": "The bishop takes c7 and d8 away."
+    },
+    "Kb7",
+    {
+      "move": "Bc7",
+      "say": "Now the king is stuck near the a8 corner."
+    },
+    "Ka7",
+    {
+      "move": "Kc6",
+      "say": "Your king guards b7 and b6."
+    },
+    "Ka8",
+    {
+      "move": "Bf1",
+      "say": "A waiting move: the bishop still covers a6, from far away."
+    },
+    "Ka7",
+    {
+      "move": "Bh2",
+      "say": "Another waiting move; it still covers b8. Leave the king a square, or it's stalemate."
+    },
+    "Ka8",
+    {
+      "move": "Kc7",
+      "say": "The king steps to c7, covering b7 and b8."
+    },
+    "Ka7",
+    {
+      "move": "Bg1+",
+      "say": "Check from g1, which also covers a7. The king must go back to a8."
+    },
+    "Ka8",
+    {
+      "move": "Bg2#",
+      "say": "Checkmate on the long diagonal."
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "name": "Englund Gambit Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "A cheeky reply to 1.d4. If White guards e5 with the bishop, Black's queen swings to b2 and mates on c1.",
+  "main": [
+    "d4",
+    {
+      "move": "e5",
+      "say": "The Englund Gambit."
+    },
+    "dxe5",
+    {
+      "move": "Nc6",
+      "say": "Attack e5."
+    },
+    "Nf3",
+    {
+      "move": "Qe7",
+      "say": "Attack e5 again and set the trap."
+    },
+    {
+      "move": "Bf4",
+      "say": "White guards e5. Natural, but a mistake."
+    },
+    {
+      "move": "Qb4+",
+      "say": "Check, forking the king and b2.",
+      "arrows": [
+        "b4b2"
+      ]
+    },
+    {
+      "move": "Bd2",
+      "say": "White blocks."
+    },
+    {
+      "move": "Qxb2",
+      "say": "Grab the pawn. Now the rook on a1 is attacked.",
+      "arrows": [
+        "b2a1"
+      ]
+    },
+    {
+      "move": "Bc3",
+      "say": "White attacks the queen."
+    },
+    {
+      "move": "Bb4",
+      "say": "Pin the bishop!",
+      "arrows": [
+        "b4e1"
+      ]
+    },
+    {
+      "move": "Qd2",
+      "say": "White defends the bishop."
+    },
+    {
+      "move": "Bxc3",
+      "say": "Take it."
+    },
+    {
+      "move": "Qxc3",
+      "say": "White retakes."
+    },
+    {
+      "move": "Qc1#",
+      "say": "Checkmate on the back rank. The c2 pawn blocks the queen.",
+      "marks": [
+        "c1"
+      ]
+    }
+  ]
+}

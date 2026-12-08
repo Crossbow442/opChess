@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "name": "Sicilian Defense",
+  "side": "black",
+  "intro": "1...c5 fights for d4 from the side and creates an unbalanced game. Black trades a wing pawn for White's center pawn and gets the half-open c-file.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "c5", "say": "The Sicilian: control d4 without copying White.", "arrows": ["c5d4"]},
+    {"move": "Nf3", "say": "White prepares d4."},
+    {"move": "d6", "say": "Guard e5 and open the c8 bishop."},
+    {"move": "d4", "say": "The Open Sicilian. White opens the center."},
+    {"move": "cxd4", "say": "Trade a wing pawn for a center pawn."},
+    {"move": "Nxd4", "say": "White retakes and leads in development."},
+    {"move": "Nf6", "say": "Develop with an attack on e4.", "arrows": ["f6e4"]},
+    {"move": "Nc3", "say": "White guards e4. Now Black chooses a system."}
+  ],
+  "branches": [
+    {
+      "name": "Najdorf: English Attack",
+      "intro": "5...a6 is the Najdorf, the most famous line in chess. It stops Nb5 and Bb5 and prepares ...e5 or ...b5. White often answers with Be3, f3 and g4.",
+      "moves": [
+        {"move": "a6", "say": "The Najdorf. Keep White's pieces off b5 and prepare ...e5."},
+        {"move": "Be3", "say": "The English Attack starts."},
+        {"move": "e5", "say": "Kick the knight and take space in the center."},
+        {"move": "Nb3", "say": "The knight retreats."},
+        {"move": "Be6", "say": "Develop and control d5, the key square.", "marks": ["d5"]},
+        {"move": "f3", "say": "White guards e4 and prepares g4."},
+        {"move": "Be7", "say": "Prepare to castle."},
+        {"move": "Qd2", "say": "White plans to castle queenside."},
+        {"move": "O-O", "say": "King to safety."},
+        {"move": "O-O-O", "say": "Opposite-side castling: a race of pawn storms."},
+        {"move": "Nbd7", "say": "Support ...b5 and keep an eye on c5."},
+        {"move": "g4", "say": "White's kingside storm begins."},
+        {"move": "b5", "say": "Black's queenside storm answers it.", "arrows": ["b5b4"]}
+      ]
+    },
+    {
+      "name": "Najdorf: 6.Bg5",
+      "parent": "Najdorf: English Attack",
+      "at": 10,
+      "intro": "6.Bg5 pins the knight and prepares f4, a classical attacking setup.",
+      "moves": [
+        {"move": "Bg5", "say": "White pins the knight to the queen."},
+        {"move": "e6", "say": "Free the f8 bishop and guard d5."},
+        {"move": "f4", "say": "White prepares e5."},
+        {"move": "Be7", "say": "Break the pin."},
+        {"move": "Qf3", "say": "White plans O-O-O."},
+        {"move": "Qc7", "say": "Keep an eye on e5 and the c-file."},
+        {"move": "O-O-O", "say": "White's king goes queenside."},
+        {"move": "Nbd7", "say": "Guard f6 and e5 and prepare ...b5."},
+        {"move": "g4", "say": "White starts the kingside storm."},
+        {"move": "b5", "say": "Counterattack at once on the queenside."}
+      ]
+    },
+    {
+      "name": "Dragon: Yugoslav Attack",
+      "intro": "5...g6 is the Dragon: the bishop goes to g7, aiming down the long diagonal at White's queenside.",
+      "moves": [
+        {"move": "g6", "say": "The Dragon. The bishop will go to g7."},
+        {"move": "Be3", "say": "White starts the Yugoslav Attack."},
+        {"move": "Bg7", "say": "The Dragon bishop, aimed at d4 and beyond.", "arrows": ["g7a1"]},
+        {"move": "f3", "say": "White guards e4 and prepares g4 and h4."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Qd2", "say": "White plans Bh6 to trade the Dragon bishop."},
+        {"move": "Nc6", "say": "Develop and pressure d4."},
+        {"move": "Bc4", "say": "White's bishop stops ...d5."},
+        {"move": "Bd7", "say": "Develop and connect the rooks."},
+        {"move": "O-O-O", "say": "White castles long."},
+        {"move": "Rc8", "say": "The rook on the half-open c-file, toward White's king."},
+        {"move": "Bb3", "say": "White removes the bishop from ...Ne5 and ...Rxc4 ideas."},
+        {"move": "Ne5", "say": "The knight eyes c4."},
+        {"move": "h4", "say": "White's h-pawn storm starts."},
+        {"move": "h5", "say": "The Soltis: stop the h-pawn in its tracks."}
+      ]
+    }
+  ]
+}

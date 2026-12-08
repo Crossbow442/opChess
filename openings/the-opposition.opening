@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "name": "The Opposition",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "King and pawn against king. With Black to move, White's king can step past and escort the pawn home.",
+  "fen": "8/4k3/8/4K3/4P3/8/8/8 b - - 0 1",
+  "main": [
+    {
+      "move": "Kd7",
+      "say": "Black must give way."
+    },
+    {
+      "move": "Kf6",
+      "say": "Go around: your king takes a key square in front of the pawn.",
+      "marks": [
+        "d6",
+        "e6",
+        "f6"
+      ]
+    },
+    "Kd8",
+    {
+      "move": "Kf7",
+      "say": "Control the queening path."
+    },
+    "Kc7",
+    {
+      "move": "e5",
+      "say": "Now push the pawn."
+    },
+    "Kb6",
+    {
+      "move": "e6",
+      "say": "Keep pushing; the king protects e7 and e8."
+    },
+    "Kc5",
+    {
+      "move": "e7",
+      "say": "One more step."
+    },
+    "Kd4",
+    {
+      "move": "e8=Q",
+      "say": "A new queen."
+    }
+  ]
+}

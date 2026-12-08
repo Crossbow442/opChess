@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Alekhine's Defense",
+  "side": "black",
+  "intro": "1...Nf6 invites White's pawns forward. Black lets them chase the knight, then attacks the over-extended center.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Attack e4 at once."},
+    {"move": "e5", "say": "White chases the knight."},
+    {"move": "Nd5", "say": "A good central square."}
+  ],
+  "branches": [
+    {
+      "name": "Modern Variation",
+      "intro": "4.Nf3 is White's most popular choice: a calm, solid setup.",
+      "moves": [
+        {"move": "d4", "say": "White takes more center."},
+        {"move": "d6", "say": "Attack e5 at once."},
+        {"move": "Nf3", "say": "White develops and guards e5."},
+        {"move": "Bg4", "say": "Pin the defender of e5."},
+        {"move": "Be2", "say": "White unpins."},
+        {"move": "e6", "say": "Solid: open the f8 bishop."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Be7", "say": "Develop."},
+        {"move": "h3", "say": "White asks the bishop."},
+        {"move": "Bh5", "say": "Keep the pin."},
+        {"move": "c4", "say": "White kicks the knight."},
+        {"move": "Nb6", "say": "Retreat, eyeing c4."}
+      ]
+    },
+    {
+      "name": "Exchange Variation",
+      "parent": "Modern Variation",
+      "at": 6,
+      "intro": "4.c4 Nb6 5.exd6 trades on d6 and gives White a space edge.",
+      "moves": [
+        {"move": "c4", "say": "White kicks the knight."},
+        {"move": "Nb6", "say": "Retreat."},
+        {"move": "exd6", "say": "White trades."},
+        {"move": "cxd6", "say": "Recapture toward the center."},
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "g6", "say": "Fianchetto."},
+        {"move": "Be3", "say": "White guards d4."},
+        {"move": "Bg7", "say": "The bishop hits d4."},
+        {"move": "Rc1", "say": "White guards the c-file."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "b3", "say": "White guards c4."},
+        {"move": "Nc6", "say": "Pile up on d4."}
+      ]
+    },
+    {
+      "name": "Four Pawns Attack",
+      "parent": "Exchange Variation",
+      "at": 8,
+      "intro": "5.f4 builds a giant center. Black's job: attack it before it rolls forward.",
+      "moves": [
+        {"move": "f4", "say": "The Four Pawns Attack."},
+        {"move": "dxe5", "say": "Trade."},
+        {"move": "fxe5", "say": "White retakes."},
+        {"move": "Nc6", "say": "Pressure e5 and d4."},
+        {"move": "Be3", "say": "White guards d4."},
+        {"move": "Bf5", "say": "Develop, controlling e4 and the queenside."},
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "e6", "say": "Open the bishop."},
+        {"move": "Nf3", "say": "White guards e5."},
+        {"move": "Be7", "say": "Prepare to castle; ...f6 comes later."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "name": "Bogo-Indian Defense",
+  "side": "black",
+  "intro": "3...Bb4+ gets a check in before White plays Nc3. Black aims for a solid, flexible position.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Develop."},
+    {"move": "c4", "say": "White grabs space."},
+    {"move": "e6", "say": "Open the f8 bishop."},
+    {"move": "Nf3", "say": "White avoids the Nimzo."},
+    {"move": "Bb4+", "say": "The Bogo-Indian check.", "arrows": ["b4e1"]}
+  ],
+  "branches": [
+    {
+      "name": "4.Bd2",
+      "intro": "White blocks with the bishop. Black defends with ...Qe7 and later trades bishops.",
+      "moves": [
+        {"move": "Bd2", "say": "White blocks with the bishop."},
+        {"move": "Qe7", "say": "Defend the bishop and support ...e5."},
+        {"move": "g3", "say": "White fianchettoes."},
+        {"move": "Nc6", "say": "Prepare ...e5."},
+        {"move": "Bg2", "say": "White develops."},
+        {"move": "Bxd2+", "say": "Trade."},
+        {"move": "Nbxd2", "say": "White retakes."},
+        {"move": "d6", "say": "Prepare ...e5."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "a5", "say": "Stop b4 before it starts."},
+        {"move": "e4", "say": "White takes the center."},
+        {"move": "e5", "say": "Claim your share."},
+        {"move": "d5", "say": "White locks the center."},
+        {"move": "Nb8", "say": "Reroute the knight to d7 and c5."}
+      ]
+    },
+    {
+      "name": "4.Nbd2",
+      "intro": "White blocks with the knight to keep the bishop pair. Black castles and challenges with ...d5.",
+      "moves": [
+        {"move": "Nbd2", "say": "White blocks with the knight."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "a3", "say": "White asks the bishop."},
+        {"move": "Be7", "say": "Keep the bishop."},
+        {"move": "e4", "say": "White takes the center."},
+        {"move": "d5", "say": "Challenge it."},
+        {"move": "e5", "say": "White kicks the knight."},
+        {"move": "Nfd7", "say": "Retreat, ready for ...c5."},
+        {"move": "Bd3", "say": "White aims at h7."},
+        {"move": "c5", "say": "Strike at d4."}
+      ]
+    }
+  ]
+}

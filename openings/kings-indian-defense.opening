@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "King's Indian Defense",
+  "side": "black",
+  "intro": "Black lets White build a big center, then hits it with ...e5. When the center locks, Black attacks the king with ...f5.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Develop."},
+    {"move": "c4", "say": "White grabs space."},
+    {"move": "g6", "say": "Prepare the fianchetto."},
+    {"move": "Nc3", "say": "White prepares e4."},
+    {"move": "Bg7", "say": "The King's Indian bishop.", "arrows": ["g7d4"]},
+    {"move": "e4", "say": "White builds a big center."},
+    {"move": "d6", "say": "Control e5 and prepare ...e5."}
+  ],
+  "branches": [
+    {
+      "name": "Classical Main Line",
+      "intro": "White develops naturally. After ...e5 and d5, the center locks: White attacks on the queenside, Black on the kingside.",
+      "moves": [
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "e5", "say": "The key central strike."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Nc6", "say": "Pressure d4."},
+        {"move": "d5", "say": "White locks the center."},
+        {"move": "Ne7", "say": "Head for the kingside."},
+        {"move": "Ne1", "say": "White's knight heads for d3."},
+        {"move": "Nd7", "say": "Clear the way for ...f5."},
+        {"move": "Be3", "say": "White develops."},
+        {"move": "f5", "say": "The kingside attack starts.", "arrows": ["f5f4"]},
+        {"move": "f3", "say": "White holds e4."},
+        {"move": "f4", "say": "Gain space and kick the bishop."},
+        {"move": "Bf2", "say": "White retreats."},
+        {"move": "g5", "say": "The pawn storm rolls on: ...g4 is next."}
+      ]
+    },
+    {
+      "name": "Sämisch 5.f3",
+      "intro": "White plays f3 to solidify e4 and often castles queenside.",
+      "moves": [
+        {"move": "f3", "say": "The Sämisch: a pawn wall."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Be3", "say": "White plans Qd2."},
+        {"move": "e5", "say": "Strike the center."},
+        {"move": "d5", "say": "White locks it."},
+        {"move": "Nh5", "say": "Prepare ...f5."},
+        {"move": "Qd2", "say": "White prepares O-O-O."},
+        {"move": "f5", "say": "The kingside break."},
+        {"move": "O-O-O", "say": "White castles long."},
+        {"move": "Nd7", "say": "Bring the knight in."}
+      ]
+    },
+    {
+      "name": "Four Pawns Attack",
+      "intro": "5.f4 grabs the most space. Black hits back at once with ...c5.",
+      "moves": [
+        {"move": "f4", "say": "Four pawns in the center."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "c5", "say": "Strike at d4."},
+        {"move": "d5", "say": "White pushes past."},
+        {"move": "e6", "say": "Undermine d5."},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "exd5", "say": "Open the e-file."},
+        {"move": "cxd5", "say": "White retakes."},
+        {"move": "Re8", "say": "Pressure e4."}
+      ]
+    }
+  ]
+}

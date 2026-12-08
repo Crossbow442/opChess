@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "name": "Lucena Position",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "The most important rook endgame win. Your king is stuck in front of the pawn; 'build a bridge' with the rook to block the checks.",
+  "fen": "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+  "main": [
+    {
+      "move": "Rd1+",
+      "say": "Drive the black king away from the pawn."
+    },
+    "Ke7",
+    {
+      "move": "Rd4",
+      "say": "The key move: the rook goes to the 4th rank to build the bridge.",
+      "marks": [
+        "d4"
+      ]
+    },
+    {
+      "move": "Ra1",
+      "say": "Black prepares checks from the side."
+    },
+    {
+      "move": "Kc7",
+      "say": "Step out from in front of the pawn."
+    },
+    "Rc1+",
+    {
+      "move": "Kb6",
+      "say": "Walk toward the black rook."
+    },
+    "Rb1+",
+    {
+      "move": "Kc6",
+      "say": "Keep walking."
+    },
+    "Rc1+",
+    {
+      "move": "Kb5",
+      "say": "Step down again."
+    },
+    "Rb1+",
+    {
+      "move": "Rb4",
+      "say": "The bridge: the rook blocks the checks. The pawn will queen.",
+      "marks": [
+        "b4"
+      ]
+    }
+  ]
+}

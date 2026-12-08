@@ -1,0 +1,99 @@
+{
+  "format": 1,
+  "name": "Ruy Lopez",
+  "side": "white",
+  "intro": "Also called the Spanish Game. White's bishop hits the knight that guards e5, building slow, lasting pressure on Black's center.",
+  "main": [
+    {"move": "e4", "say": "Take the center and open lines for the queen and bishop."},
+    "e5",
+    {"move": "Nf3", "say": "Develop with tempo: the knight attacks e5.", "arrows": ["f3e5"]},
+    {"move": "Nc6", "say": "Black defends the pawn with the knight."},
+    {"move": "Bb5", "say": "The Spanish bishop. It attacks the defender of e5.", "arrows": ["b5c6"], "marks": ["e5"]}
+  ],
+  "branches": [
+    {
+      "name": "Closed Ruy Lopez",
+      "intro": "Black asks the bishop at once with 3...a6. White keeps it on the a4-e8 and later the b3-g8 diagonal, and builds up slowly.",
+      "moves": [
+        {"move": "a6", "say": "The Morphy Defense: Black puts the question to the bishop."},
+        {"move": "Ba4", "say": "Keep the pressure on c6. Taking at once, 4.Bxc6, is the Exchange Variation."},
+        "Nf6",
+        {"move": "O-O", "say": "Castle. If Black grabs e4, Re1 or d4 wins the pawn back."},
+        {"move": "Be7", "say": "Black prepares to castle too."},
+        {"move": "Re1", "say": "Guard e4, so that Bxc6 and then Nxe5 becomes a real threat.", "arrows": ["e1e4"]},
+        {"move": "b5", "say": "Black kicks the bishop off the a4-e8 diagonal."},
+        {"move": "Bb3", "say": "The bishop finds a new diagonal, aiming at f7.", "arrows": ["b3f7"]},
+        "d6",
+        {"move": "c3", "say": "Prepare d4 and give the bishop a retreat square on c2."},
+        "O-O",
+        {"move": "h3", "say": "Stop ...Bg4, which would pin the knight and hit d4 later."},
+        {"move": "Na5", "say": "The Chigorin: Black chases the strong bishop."},
+        {"move": "Bc2", "say": "Keep the bishop. From c2 it aims at Black's kingside."},
+        "c5",
+        {"move": "d4", "say": "Finally strike in the center, with everything prepared."},
+        {"move": "Qc7", "say": "Black supports e5 and keeps pieces near the center."},
+        {"move": "Nbd2", "say": "The knight heads for f1 and g3, a typical Spanish maneuver."}
+      ]
+    },
+    {
+      "name": "Marshall Attack",
+      "parent": "Closed Ruy Lopez",
+      "at": 13,
+      "intro": "After 7.Bb3 Black can castle first and answer 8.c3 with the pawn sacrifice 8...d5, for a fierce attack on White's king.",
+      "moves": [
+        "O-O",
+        {"move": "c3", "say": "Prepare d4, as usual."},
+        {"move": "d5", "say": "The Marshall gambit. Black offers a pawn for quick development."},
+        {"move": "exd5", "say": "Accept the pawn. Refusing is possible, but this is the test."},
+        "Nxd5",
+        {"move": "Nxe5", "say": "Take a second pawn while it's there."},
+        "Nxe5",
+        {"move": "Rxe5", "say": "White is a pawn up. Now Black brings everything at the king."},
+        {"move": "c6", "say": "Black supports the d5 knight and frees the queen."},
+        {"move": "d4", "say": "Open the c1 bishop and take the e5 square from Black's pieces."},
+        {"move": "Bd6", "say": "The bishop attacks the rook and aims at h2.", "arrows": ["d6h2"]},
+        {"move": "Re1", "say": "Retreat the rook to safety."},
+        {"move": "Qh4", "say": "Black threatens mate on h2.", "marks": ["h2"]},
+        {"move": "g3", "say": "Block the diagonal. The light squares get weak, but this is forced."},
+        {"move": "Qh3", "say": "The queen settles in next to White's king."},
+        {"move": "Be3", "say": "Develop and cover the dark squares. Black has play for the pawn."}
+      ]
+    },
+    {
+      "name": "Exchange Variation",
+      "parent": "Closed Ruy Lopez",
+      "at": 6,
+      "intro": "Instead of retreating, White gives up the bishop for the knight. Black gets the bishop pair; White gets the better pawn structure.",
+      "moves": [
+        {"move": "Bxc6", "say": "Trade the bishop to damage Black's pawns.", "marks": ["c6"]},
+        {"move": "dxc6", "say": "Black takes toward the center to open lines for the bishops."},
+        {"move": "O-O", "say": "Castle first. 5.Nxe5? Qd4 wins the pawn back."},
+        {"move": "f6", "say": "Black guards e5 with a pawn."},
+        {"move": "d4", "say": "Open the center before Black's bishops become strong."},
+        "exd4",
+        {"move": "Nxd4", "say": "Retake. White's 4-against-3 kingside majority can make a passed pawn."},
+        {"move": "c5", "say": "Black kicks the knight away."},
+        "Nb3",
+        {"move": "Qxd1", "say": "Black trades queens."},
+        {"move": "Rxd1", "say": "In the endgame, White's healthy majority is a long-term plus."}
+      ]
+    },
+    {
+      "name": "Berlin Defense",
+      "intro": "3...Nf6 counterattacks e4 at once. Its main line goes into a queenless middlegame famous for being hard to crack.",
+      "moves": [
+        {"move": "Nf6", "say": "The Berlin: Black hits e4 instead of chasing the bishop."},
+        {"move": "O-O", "say": "Castle and let Black take the pawn; White gets it back."},
+        "Nxe4",
+        {"move": "d4", "say": "Open the e-file toward Black's king while it is still in the center."},
+        {"move": "Nd6", "say": "The knight retreats and attacks the bishop."},
+        {"move": "Bxc6", "say": "Trade before the bishop is kicked."},
+        "dxc6",
+        {"move": "dxe5", "say": "Hit the knight."},
+        {"move": "Nf5", "say": "The knight moves away."},
+        {"move": "Qxd8+", "say": "Trade queens. Black's king loses the right to castle."},
+        {"move": "Kxd8", "say": "The Berlin endgame. White's kingside majority is the trump; Black has the bishop pair."}
+      ]
+    }
+  ]
+}

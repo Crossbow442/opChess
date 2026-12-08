@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "name": "Queen Mate",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "King and queen against king. The queen shrinks the box, then the king walks up to help. Watch out for stalemate.",
+  "fen": "8/8/8/3k4/8/8/8/4K1Q1 w - - 0 1",
+  "main": [
+    {
+      "move": "Qb6",
+      "say": "The queen cuts off the 6th rank and the b-file."
+    },
+    "Ke5",
+    {
+      "move": "Qc6",
+      "say": "Shrink the box."
+    },
+    "Kd4",
+    {
+      "move": "Qd6+",
+      "say": "Push the king toward the a- and b-files."
+    },
+    "Kc3",
+    {
+      "move": "Kd1",
+      "say": "The queen can't mate alone. Bring the king."
+    },
+    "Kc4",
+    {
+      "move": "Kc2",
+      "say": "Keep coming."
+    },
+    "Kb5",
+    {
+      "move": "Kc3",
+      "say": "Closer. Leave the king a square so it isn't stalemate."
+    },
+    "Ka5",
+    {
+      "move": "Kc4",
+      "say": "The kings almost touch."
+    },
+    "Ka4",
+    {
+      "move": "Qa6#",
+      "say": "Checkmate. The king guards b3 and b4."
+    }
+  ]
+}

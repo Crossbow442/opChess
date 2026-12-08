@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "name": "Catalan Opening",
+  "side": "white",
+  "intro": "A Queen's Gambit with the king's bishop on g2. It presses down the long diagonal at Black's queenside for a long time.",
+  "main": [
+    {"move": "d4", "say": "Take the center."},
+    "Nf6",
+    {"move": "c4", "say": "Grab space."},
+    "e6",
+    {"move": "g3", "say": "The Catalan: fianchetto."},
+    "d5",
+    {"move": "Bg2", "say": "The Catalan bishop, aimed at b7 and a8.", "arrows": ["g2a8"]}
+  ],
+  "branches": [
+    {
+      "name": "Open Catalan",
+      "intro": "Black takes on c4. White doesn't hurry to win it back; the bishop's pressure matters more.",
+      "moves": [
+        "dxc4",
+        {"move": "Nf3", "say": "Develop."},
+        "Be7",
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "Qc2", "say": "Win the pawn back on c4."},
+        {"move": "a6", "say": "Black prepares ...b5 to hold it."},
+        {"move": "Qxc4", "say": "Take it now."},
+        {"move": "b5", "say": "Black kicks the queen."},
+        {"move": "Qc2", "say": "Retreat, keeping an eye on c6 and c7."},
+        "Bb7",
+        {"move": "Bd2", "say": "Prepare Ba5 or Rc1 against the c-file."}
+      ]
+    },
+    {
+      "name": "Closed Catalan",
+      "intro": "Black keeps the pawn on d5. White prepares e4, then gains space with e5.",
+      "moves": [
+        "Be7",
+        {"move": "Nf3", "say": "Develop."},
+        "O-O",
+        {"move": "O-O", "say": "Castle."},
+        "Nbd7",
+        {"move": "Qc2", "say": "Prepare e4."},
+        "c6",
+        {"move": "Nbd2", "say": "Support e4."},
+        "b6",
+        {"move": "e4", "say": "The central break."},
+        "Bb7",
+        {"move": "e5", "say": "Gain space and kick the knight off its best square."},
+        "Ne8",
+        {"move": "cxd5", "say": "Trade, opening the c-file."},
+        {"move": "exd5", "say": "Black's b7 bishop stays shut in behind c6 and d5."}
+      ]
+    }
+  ]
+}

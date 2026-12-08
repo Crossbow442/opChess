@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "name": "Pirc Defense",
+  "side": "black",
+  "intro": "Black lets White build a big center, then attacks it with pieces and pawn breaks. The bishop on g7 is the key piece.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "d6", "say": "Prepare ...Nf6 without allowing e5."},
+    {"move": "d4", "say": "White takes the whole center."},
+    {"move": "Nf6", "say": "Develop and hit e4."},
+    {"move": "Nc3", "say": "White guards e4."},
+    {"move": "g6", "say": "Fianchetto: the bishop will hit the center from g7.", "arrows": ["g7d4"]}
+  ],
+  "branches": [
+    {
+      "name": "Classical 4.Nf3",
+      "intro": "White develops quietly. Black castles and strikes with ...e5.",
+      "moves": [
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bg7", "say": "The key bishop."},
+        {"move": "Be2", "say": "White develops."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Bg4", "say": "Pin the knight that guards d4."},
+        {"move": "Be3", "say": "White guards d4."},
+        {"move": "Nc6", "say": "Pile up on d4."},
+        {"move": "Qd2", "say": "White connects the rooks."},
+        {"move": "e5", "say": "The central break."},
+        {"move": "d5", "say": "White closes the center."},
+        {"move": "Ne7", "say": "The knight reroutes to the kingside."}
+      ]
+    },
+    {
+      "name": "Austrian Attack 4.f4",
+      "intro": "White builds a huge center with f4. Black castles quickly and hits it with ...c5.",
+      "moves": [
+        {"move": "f4", "say": "The Austrian Attack: three pawns in the center."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "O-O", "say": "Castle first."},
+        {"move": "Bd3", "say": "White develops."},
+        {"move": "Na6", "say": "The knight supports ...c5."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "c5", "say": "Strike at d4."},
+        {"move": "d5", "say": "White pushes past."},
+        {"move": "Bg4", "say": "Pin the knight and fight for e5."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "name": "Danish Gambit",
+  "category": "trap",
+  "side": "white",
+  "intro": "White gives two pawns for two bishops raking Black's kingside. Greedy play by Black gets punished fast.",
+  "main": [
+    "e4",
+    "e5",
+    {
+      "move": "d4",
+      "say": "Open the center."
+    },
+    "exd4",
+    {
+      "move": "c3",
+      "say": "Offer a pawn."
+    },
+    "dxc3",
+    {
+      "move": "Bc4",
+      "say": "Offer another one."
+    },
+    "cxb2",
+    {
+      "move": "Bxb2",
+      "say": "Two bishops aimed at Black's king.",
+      "arrows": [
+        "c4f7",
+        "b2g7"
+      ]
+    },
+    {
+      "move": "Bb4+",
+      "say": "Black develops with check."
+    },
+    {
+      "move": "Nc3",
+      "say": "Block."
+    },
+    {
+      "move": "Nf6",
+      "say": "Black develops."
+    },
+    {
+      "move": "Ne2",
+      "say": "Keep c3 protected."
+    },
+    {
+      "move": "Nxe4",
+      "say": "Greedy: Black grabs a third pawn."
+    },
+    {
+      "move": "O-O",
+      "say": "Castle and leave c3 hanging."
+    },
+    {
+      "move": "Nxc3",
+      "say": "Black takes."
+    },
+    {
+      "move": "Nxc3",
+      "say": "Retake."
+    },
+    {
+      "move": "Bxc3",
+      "say": "Black takes again."
+    },
+    {
+      "move": "Bxc3",
+      "say": "Now the bishop on c3 aims straight at g7.",
+      "arrows": [
+        "c3g7"
+      ]
+    },
+    {
+      "move": "O-O",
+      "say": "Black castles into the attack."
+    },
+    {
+      "move": "Qg4",
+      "say": "Threatens Qxg7#.",
+      "arrows": [
+        "g4g7"
+      ],
+      "marks": [
+        "g7"
+      ]
+    },
+    {
+      "move": "Qf6",
+      "say": "The queen blocks."
+    },
+    {
+      "move": "Bxf6",
+      "say": "Take the queen. The mate threat on g7 is back."
+    },
+    {
+      "move": "g6",
+      "say": "Black stops Qxg7#."
+    },
+    {
+      "move": "Qg5",
+      "say": "Head for h6. Qh6 and Qg7# can't be stopped.",
+      "arrows": [
+        "g5h6"
+      ]
+    },
+    {
+      "move": "d6",
+      "say": "Black has no defense."
+    },
+    {
+      "move": "Qh6",
+      "say": "Threatens Qg7#.",
+      "marks": [
+        "g7"
+      ]
+    },
+    {
+      "move": "Bf5",
+      "say": "Nothing helps."
+    },
+    {
+      "move": "Qg7#",
+      "say": "Checkmate, supported by the f6 bishop."
+    }
+  ],
+  "branches": [
+    {
+      "name": "5...Qg5? 6.Nf3 Qxg2",
+      "at": 9,
+      "intro": "If Black's queen grabs g2, your bishop sacrifice on f7 wins it.",
+      "moves": [
+        {
+          "move": "Qg5",
+          "say": "Black attacks g2."
+        },
+        {
+          "move": "Nf3",
+          "say": "Develop with tempo and offer g2."
+        },
+        {
+          "move": "Qxg2",
+          "say": "Black takes."
+        },
+        {
+          "move": "Rg1",
+          "say": "Chase the queen."
+        },
+        {
+          "move": "Qh3",
+          "say": "It runs."
+        },
+        {
+          "move": "Bxf7+",
+          "say": "Sacrifice to set up a fork.",
+          "arrows": [
+            "c4f7"
+          ]
+        },
+        {
+          "move": "Kxf7",
+          "say": "Black takes."
+        },
+        {
+          "move": "Ng5+",
+          "say": "Fork! The queen on h3 falls.",
+          "arrows": [
+            "g5f7",
+            "g5h3"
+          ]
+        }
+      ]
+    }
+  ]
+}

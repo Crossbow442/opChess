@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "name": "English Opening",
+  "side": "white",
+  "intro": "1.c4 controls d5 from the side. White usually fianchettoes the king's bishop and plays a flexible, positional game.",
+  "main": [
+    {"move": "c4", "say": "The English: control d5 from the wing.", "marks": ["d5"]}
+  ],
+  "branches": [
+    {
+      "name": "Reversed Sicilian 1...e5",
+      "intro": "After 1...e5, White plays a Sicilian with colors reversed, and an extra move in hand.",
+      "moves": [
+        "e5",
+        {"move": "Nc3", "say": "Control d5 again."},
+        "Nf6",
+        {"move": "Nf3", "say": "Attack e5."},
+        "Nc6",
+        {"move": "g3", "say": "Fianchetto: the bishop will rake the long diagonal."},
+        {"move": "d5", "say": "Black grabs the center."},
+        {"move": "cxd5", "say": "Trade, like the Open Sicilian."},
+        "Nxd5",
+        {"move": "Bg2", "say": "The bishop hits the d5 knight and the long diagonal.", "arrows": ["g2d5"]},
+        {"move": "Nb6", "say": "The knight retreats."},
+        {"move": "O-O", "say": "Castle."},
+        "Be7",
+        {"move": "d3", "say": "Free the c1 bishop and control e4."},
+        "O-O",
+        {"move": "a3", "say": "Prepare b4 to gain space on the queenside.", "arrows": ["b2b4"]}
+      ]
+    },
+    {
+      "name": "Symmetrical 1...c5",
+      "intro": "Black copies White. Both sides fianchetto and fight for d4 and d5.",
+      "moves": [
+        "c5",
+        {"move": "Nc3", "say": "Develop."},
+        "Nc6",
+        {"move": "g3", "say": "Fianchetto."},
+        "g6",
+        {"move": "Bg2", "say": "The bishop on the long diagonal."},
+        "Bg7",
+        {"move": "Nf3", "say": "Develop."},
+        "Nf6",
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "d4", "say": "Open the center now."},
+        "cxd4",
+        {"move": "Nxd4", "say": "Retake with a central knight."},
+        "Nxd4",
+        {"move": "Qxd4", "say": "Retake. The queen is safe here for now."},
+        {"move": "d6", "say": "Black prepares ...Be6 and ...Qa5."},
+        {"move": "Qd3", "say": "Step out of the bishop's line before ...Ng4 or ...Be6 hit it."}
+      ]
+    }
+  ]
+}

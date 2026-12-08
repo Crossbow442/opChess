@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "name": "Colle System",
+  "side": "white",
+  "intro": "White sets up d4, Nf3, e3 and Bd3, then breaks with e4 or attacks with Ne5. A quiet start with a sharp kingside plan.",
+  "main": [
+    {"move": "d4", "say": "Take the center."},
+    "d5",
+    {"move": "Nf3", "say": "Develop."},
+    "Nf6",
+    {"move": "e3", "say": "The Colle pawn chain. The c1 bishop stays inside for now."},
+    "e6",
+    {"move": "Bd3", "say": "Aim at h7.", "arrows": ["d3h7"]},
+    {"move": "c5", "say": "Black hits d4."}
+  ],
+  "branches": [
+    {
+      "name": "Colle-Koltanowski",
+      "intro": "With c3 and Nbd2, White prepares the central break e4.",
+      "moves": [
+        {"move": "c3", "say": "Support d4."},
+        "Nc6",
+        {"move": "Nbd2", "say": "The knight supports e4."},
+        "Bd6",
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "dxc5", "say": "Clear the way for e4."},
+        "Bxc5",
+        {"move": "e4", "say": "The Colle break. White opens lines toward Black's king.", "arrows": ["e4e5"]}
+      ]
+    },
+    {
+      "name": "Colle-Zukertort",
+      "intro": "With b3 and Bb2, White adds a second bishop aimed at Black's king and plays Ne5.",
+      "moves": [
+        {"move": "b3", "say": "Prepare the bishop on b2."},
+        "Nc6",
+        {"move": "O-O", "say": "Castle."},
+        "Bd6",
+        {"move": "Bb2", "say": "Both bishops aim at the kingside.", "arrows": ["b2g7", "d3h7"]},
+        "O-O",
+        {"move": "Nbd2", "say": "Develop."},
+        "Qe7",
+        {"move": "Ne5", "say": "The knight jumps in; f4 can follow for a kingside attack."}
+      ]
+    }
+  ]
+}

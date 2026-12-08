@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "name": "Queen vs Pawn",
+  "category": "endgame",
+  "goal": "win",
+  "side": "white",
+  "intro": "A queen beats a center pawn on the 7th: check or pin until the king has to stand in front of the pawn, then bring your king one step closer.",
+  "fen": "8/8/8/3K4/8/8/3pk3/7Q w - - 0 1",
+  "main": [
+    {
+      "move": "Qe4+",
+      "say": "Check, and keep an eye on d3 and the queening square."
+    },
+    {
+      "move": "Kf2",
+      "say": "The king steps away from the pawn."
+    },
+    {
+      "move": "Qd3",
+      "say": "Attack the pawn. Black must defend it."
+    },
+    {
+      "move": "Ke1",
+      "say": "The king defends it."
+    },
+    {
+      "move": "Qe3+",
+      "say": "Check: the king has to go in front of the pawn.",
+      "marks": [
+        "d1"
+      ]
+    },
+    {
+      "move": "Kd1",
+      "say": "The pawn is blocked by its own king."
+    },
+    {
+      "move": "Kd4",
+      "say": "Now there's time for a king move."
+    },
+    {
+      "move": "Kc2",
+      "say": "The pawn threatens to queen again."
+    },
+    {
+      "move": "Qe2",
+      "say": "Pin the pawn: d1 is covered.",
+      "arrows": [
+        "e2d1"
+      ]
+    },
+    {
+      "move": "Kc1",
+      "say": "Black waits."
+    },
+    {
+      "move": "Kc3",
+      "say": "Your king is close enough. The pawn can't save Black."
+    },
+    {
+      "move": "d1=Q",
+      "say": "Black promotes."
+    },
+    {
+      "move": "Qb2#",
+      "say": "Checkmate. The new queen came too late."
+    }
+  ]
+}

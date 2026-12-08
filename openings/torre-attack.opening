@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Torre Attack",
+  "side": "white",
+  "intro": "White plays d4, Nf3 and Bg5, pinning the f6 knight before it can do much. A flexible system with e3, c3 and Nbd2.",
+  "main": [
+    {"move": "d4", "say": "Take the center."},
+    "Nf6",
+    {"move": "Nf3", "say": "Develop."},
+    "e6",
+    {"move": "Bg5", "say": "The Torre: pin the knight.", "arrows": ["g5f6"]}
+  ],
+  "branches": [
+    {
+      "name": "Against ...c5",
+      "intro": "Black hits d4. White keeps calm with e3, Nbd2 and c3.",
+      "moves": [
+        {"move": "c5", "say": "Black hits d4."},
+        {"move": "e3", "say": "Support d4."},
+        {"move": "Be7", "say": "Black breaks the pin."},
+        {"move": "Nbd2", "say": "Develop toward e4."},
+        "b6",
+        {"move": "c3", "say": "Hold d4 solidly."},
+        "Bb7",
+        {"move": "Bd3", "say": "Aim at h7."},
+        "O-O",
+        {"move": "O-O", "say": "Castle. White plans e4."}
+      ]
+    },
+    {
+      "name": "Against ...d5",
+      "intro": "With ...d5 Black blocks e4. White plays Ne5 and f4, a Stonewall-like attack.",
+      "moves": [
+        {"move": "d5", "say": "Black holds the center."},
+        {"move": "e3", "say": "Support d4."},
+        "Be7",
+        {"move": "Nbd2", "say": "Develop."},
+        "O-O",
+        {"move": "Bd3", "say": "Aim at h7."},
+        "c5",
+        {"move": "c3", "say": "Hold d4."},
+        "Nbd7",
+        {"move": "O-O", "say": "Castle."},
+        "b6",
+        {"move": "Ne5", "say": "The knight jumps in."},
+        "Bb7",
+        {"move": "f4", "say": "Support the knight. The kingside attack is ready."}
+      ]
+    },
+    {
+      "name": "Against ...g6",
+      "at": 3,
+      "intro": "Against a King's Indian setup, the Torre bishop still goes to g5, and White aims for e4.",
+      "moves": [
+        "g6",
+        {"move": "Bg5", "say": "The Torre bishop."},
+        "Bg7",
+        {"move": "Nbd2", "say": "Support e4."},
+        "O-O",
+        {"move": "c3", "say": "Hold d4 and make room."},
+        "d6",
+        {"move": "e4", "say": "Take the full center."},
+        "Nbd7",
+        {"move": "Be2", "say": "Develop."},
+        "e5",
+        {"move": "O-O", "say": "Castle. White has a firm center."}
+      ]
+    }
+  ]
+}

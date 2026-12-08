@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "name": "Legal's Mate",
+  "category": "trap",
+  "side": "white",
+  "intro": "A queen sacrifice from 1750. If Black pins your knight and then grabs your queen, three minor pieces deliver mate.",
+  "main": [
+    "e4",
+    "e5",
+    {
+      "move": "Nf3",
+      "say": "Attack e5."
+    },
+    "d6",
+    {
+      "move": "Bc4",
+      "say": "Aim at f7.",
+      "marks": [
+        "f7"
+      ]
+    },
+    {
+      "move": "Bg4",
+      "say": "Black pins the knight to your queen.",
+      "arrows": [
+        "g4d1"
+      ]
+    },
+    {
+      "move": "Nc3",
+      "say": "Develop and cover d5."
+    },
+    {
+      "move": "g6",
+      "say": "A careless move. Now the trap works."
+    },
+    {
+      "move": "Nxe5",
+      "say": "Break the pin and offer your queen!",
+      "arrows": [
+        "e5f7"
+      ]
+    },
+    {
+      "move": "Bxd1",
+      "say": "Black takes the queen..."
+    },
+    {
+      "move": "Bxf7+",
+      "say": "Check. The king has only one square.",
+      "arrows": [
+        "c4f7"
+      ]
+    },
+    "Ke7",
+    {
+      "move": "Nd5#",
+      "say": "Checkmate with three minor pieces.",
+      "marks": [
+        "e7"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "Black doesn't take",
+      "at": 9,
+      "intro": "If Black spots the trick and takes the knight instead, you still win a pawn.",
+      "moves": [
+        {
+          "move": "dxe5",
+          "say": "Black takes the knight instead."
+        },
+        {
+          "move": "Qxg4",
+          "say": "Take the bishop back. You're a clean pawn up."
+        }
+      ]
+    }
+  ]
+}

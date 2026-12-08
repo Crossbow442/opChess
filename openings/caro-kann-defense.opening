@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "name": "Caro-Kann Defense",
+  "side": "black",
+  "intro": "1...c6 prepares ...d5 with a pawn ready to recapture. Unlike the French, the c8 bishop gets out before ...e6. Solid and sound.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "c6", "say": "Prepare ...d5 with support."},
+    {"move": "d4", "say": "White takes the whole center."},
+    {"move": "d5", "say": "Challenge e4.", "arrows": ["d5e4"]}
+  ],
+  "branches": [
+    {
+      "name": "Classical 4...Bf5",
+      "intro": "After 3.Nc3 dxe4 4.Nxe4, the bishop comes out to f5 before ...e6 locks it in.",
+      "moves": [
+        {"move": "Nc3", "say": "White defends e4."},
+        {"move": "dxe4", "say": "Give up the center for free development."},
+        {"move": "Nxe4", "say": "White retakes."},
+        {"move": "Bf5", "say": "Develop the bishop with tempo on the knight."},
+        {"move": "Ng3", "say": "White kicks the bishop."},
+        {"move": "Bg6", "say": "Stay on the diagonal."},
+        {"move": "h4", "say": "White threatens h5 to trap the bishop."},
+        {"move": "h6", "say": "Make a retreat square on h7."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Nd7", "say": "Stop Ne5."},
+        {"move": "h5", "say": "White gains space."},
+        {"move": "Bh7", "say": "The bishop goes to h7."},
+        {"move": "Bd3", "say": "White offers a trade."},
+        {"move": "Bxd3", "say": "Take."},
+        {"move": "Qxd3", "say": "White retakes."},
+        {"move": "e6", "say": "Now ...e6 is fine: the bishop is already traded."},
+        {"move": "Bd2", "say": "White prepares O-O-O."},
+        {"move": "Ngf6", "say": "Develop."},
+        {"move": "O-O-O", "say": "White castles long."},
+        {"move": "Be7", "say": "Prepare to castle. Black is solid."}
+      ]
+    },
+    {
+      "name": "Advance Variation",
+      "intro": "3.e5 gains space. Black gets the bishop to f5 first, then plays ...e6 and ...c5.",
+      "moves": [
+        {"move": "e5", "say": "White grabs space."},
+        {"move": "Bf5", "say": "The bishop gets out before ...e6."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "e6", "say": "Build the chain."},
+        {"move": "Be2", "say": "The Short Variation, a quiet setup."},
+        {"move": "c5", "say": "Hit d4, taking two moves with the c-pawn."},
+        {"move": "Be3", "say": "White guards d4."},
+        {"move": "cxd4", "say": "Trade."},
+        {"move": "Nxd4", "say": "White retakes."},
+        {"move": "Ne7", "say": "Develop toward c6 and f5."}
+      ]
+    },
+    {
+      "name": "Panov Attack",
+      "intro": "After 3.exd5 cxd5, 4.c4 attacks d5 and leads to positions with an isolated d-pawn.",
+      "moves": [
+        {"move": "exd5", "say": "White trades."},
+        {"move": "cxd5", "say": "Retake."},
+        {"move": "c4", "say": "The Panov: attack d5 at once."},
+        {"move": "Nf6", "say": "Defend d5."},
+        {"move": "Nc3", "say": "White attacks d5 again."},
+        {"move": "e6", "say": "Defend d5 a third time."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Be7", "say": "Develop."},
+        {"move": "cxd5", "say": "White trades."},
+        {"move": "Nxd5", "say": "White has an isolated d-pawn; Black blockades it."},
+        {"move": "Bd3", "say": "White aims at the kingside."},
+        {"move": "Nc6", "say": "Develop and pressure d4."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "O-O", "say": "Castle. Black targets the isolated pawn."}
+      ]
+    }
+  ]
+}

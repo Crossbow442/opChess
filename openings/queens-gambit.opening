@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "name": "Queen's Gambit",
+  "side": "white",
+  "intro": "1.d4 d5 2.c4 offers a wing pawn to pull Black's d-pawn away from the center. It isn't a real gambit: White usually gets the pawn back.",
+  "main": [
+    {"move": "d4", "say": "Take the center with the queen's pawn."},
+    "d5",
+    {"move": "c4", "say": "The Queen's Gambit: attack d5 from the side.", "arrows": ["c4d5"]}
+  ],
+  "branches": [
+    {
+      "name": "Queen's Gambit Declined",
+      "intro": "Black holds d5 with 2...e6. Solid, but the c8 bishop is shut in. White builds pressure with Bg5 and the c-file.",
+      "moves": [
+        {"move": "e6", "say": "Black holds d5 with a pawn."},
+        {"move": "Nc3", "say": "Attack d5 again."},
+        "Nf6",
+        {"move": "Bg5", "say": "Pin the knight that defends d5.", "arrows": ["g5f6"]},
+        {"move": "Be7", "say": "Black breaks the pin."},
+        {"move": "e3", "say": "Free the f1 bishop."},
+        "O-O",
+        {"move": "Nf3", "say": "Develop."},
+        {"move": "h6", "say": "Black asks the bishop."},
+        {"move": "Bh4", "say": "Keep the pin."},
+        {"move": "b6", "say": "The Tartakower: the c8 bishop will go to b7."},
+        {"move": "cxd5", "say": "Trade before Black's setup is ready."},
+        "Nxd5",
+        {"move": "Bxe7", "say": "Trade bishops."},
+        "Qxe7",
+        {"move": "Nxd5", "say": "Trade knights."},
+        "exd5",
+        {"move": "Rc1", "say": "Pressure the c-file and Black's hanging pawns to come."},
+        {"move": "Be6", "say": "Black develops and guards d5."}
+      ]
+    },
+    {
+      "name": "Queen's Gambit Accepted",
+      "intro": "Black takes on c4. White doesn't rush to win it back: develop, and it falls by itself.",
+      "moves": [
+        {"move": "dxc4", "say": "Black takes the pawn."},
+        {"move": "Nf3", "say": "Develop and stop ...e5."},
+        "Nf6",
+        {"move": "e3", "say": "Open the bishop to take on c4."},
+        "e6",
+        {"move": "Bxc4", "say": "Material is level, and White has the better center."},
+        {"move": "c5", "say": "Black hits d4."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "a6", "say": "Black prepares ...b5."},
+        {"move": "Qe2", "say": "Support e4 and the d-file."},
+        {"move": "b5", "say": "Black kicks the bishop."},
+        {"move": "Bb3", "say": "The bishop eyes d5 and e6."},
+        {"move": "Bb7", "say": "Black's bishop on the long diagonal."}
+      ]
+    },
+    {
+      "name": "Slav Defense",
+      "intro": "2...c6 holds d5 without blocking the c8 bishop. After ...dxc4, White plays a4 to stop ...b5.",
+      "moves": [
+        {"move": "c6", "say": "The Slav: support d5 and keep the bishop free."},
+        {"move": "Nf3", "say": "Develop."},
+        "Nf6",
+        {"move": "Nc3", "say": "Attack d5 again."},
+        {"move": "dxc4", "say": "Now Black takes, hoping to hold it with ...b5."},
+        {"move": "a4", "say": "Stop ...b5.", "marks": ["b5"]},
+        {"move": "Bf5", "say": "The bishop comes out."},
+        {"move": "e3", "say": "Open the bishop."},
+        "e6",
+        {"move": "Bxc4", "say": "Win the pawn back."},
+        {"move": "Bb4", "say": "Black pins the c3 knight."},
+        {"move": "O-O", "say": "Castle."},
+        "O-O",
+        {"move": "Qe2", "say": "Prepare e4."}
+      ]
+    }
+  ]
+}

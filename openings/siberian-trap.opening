@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "name": "Siberian Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "Against the Smith-Morra Gambit, a knight jump to d4 sets up a sudden mate on h2.",
+  "main": [
+    "e4",
+    {
+      "move": "c5",
+      "say": "The Sicilian."
+    },
+    "d4",
+    "cxd4",
+    {
+      "move": "c3",
+      "say": "The Smith-Morra Gambit."
+    },
+    "dxc3",
+    "Nxc3",
+    "Nc6",
+    "Nf3",
+    "e6",
+    "Bc4",
+    {
+      "move": "Qc7",
+      "say": "The queen eyes h2 down the diagonal.",
+      "arrows": [
+        "c7h2"
+      ]
+    },
+    "O-O",
+    "Nf6",
+    {
+      "move": "Qe2",
+      "say": "White prepares Rd1."
+    },
+    {
+      "move": "Ng4",
+      "say": "The knight eyes h2 too.",
+      "marks": [
+        "h2"
+      ]
+    },
+    {
+      "move": "h3",
+      "say": "White kicks it. The mistake."
+    },
+    {
+      "move": "Nd4",
+      "say": "Attack the queen. If the knight takes, h2 falls.",
+      "arrows": [
+        "d4e2"
+      ]
+    },
+    {
+      "move": "Nxd4",
+      "say": "White takes the knight."
+    },
+    {
+      "move": "Qh2#",
+      "say": "Checkmate! The knight on g4 guards h2.",
+      "marks": [
+        "h2"
+      ]
+    }
+  ]
+}

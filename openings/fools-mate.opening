@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "Fool's Mate",
+  "category": "trap",
+  "side": "black",
+  "intro": "The fastest checkmate possible: two weak pawn moves by White open the king's diagonal.",
+  "main": [
+    {
+      "move": "f3",
+      "say": "White weakens the e1-h4 diagonal."
+    },
+    {
+      "move": "e5",
+      "say": "Open the queen's path.",
+      "arrows": [
+        "d8h4"
+      ]
+    },
+    {
+      "move": "g4",
+      "say": "Another weakening move."
+    },
+    {
+      "move": "Qh4#",
+      "say": "Checkmate in two moves!",
+      "marks": [
+        "e1"
+      ]
+    }
+  ]
+}

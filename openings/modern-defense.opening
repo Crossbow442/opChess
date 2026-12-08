@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "name": "Modern Defense",
+  "side": "black",
+  "intro": "1...g6 puts the bishop on g7 before anything else. Black keeps the knights flexible and attacks White's center late.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "g6", "say": "Prepare the fianchetto."},
+    {"move": "d4", "say": "White takes the whole center."},
+    {"move": "Bg7", "say": "The bishop eyes d4.", "arrows": ["g7d4"]}
+  ],
+  "branches": [
+    {
+      "name": "Tiger's Modern 3.Nc3",
+      "intro": "Black plays ...a6 and ...b5 to gain space on the queenside, then strikes with ...c5.",
+      "moves": [
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "d6", "say": "Control e5."},
+        {"move": "Be3", "say": "White plans Qd2."},
+        {"move": "a6", "say": "Prepare ...b5."},
+        {"move": "Qd2", "say": "White connects."},
+        {"move": "Nd7", "say": "Keep the knight flexible; it supports ...c5 and ...e5."},
+        {"move": "f4", "say": "White builds a big center."},
+        {"move": "b5", "say": "Gain space on the queenside."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bb7", "say": "The second bishop aims at e4.", "arrows": ["b7e4"]},
+        {"move": "Bd3", "say": "White guards e4."},
+        {"move": "c5", "say": "Strike at d4."}
+      ]
+    },
+    {
+      "name": "Averbakh 3.c4",
+      "intro": "White adds c4 for even more space. Black strikes back with ...e5.",
+      "moves": [
+        {"move": "c4", "say": "White takes more space."},
+        {"move": "d6", "say": "Control e5."},
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "Nc6", "say": "Pressure d4."},
+        {"move": "Be3", "say": "White guards d4."},
+        {"move": "e5", "say": "The central strike."},
+        {"move": "d5", "say": "White closes the center."},
+        {"move": "Nce7", "say": "Reroute the knight; ...f5 comes next."}
+      ]
+    }
+  ]
+}

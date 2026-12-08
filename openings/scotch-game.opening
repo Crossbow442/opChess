@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "name": "Scotch Game",
+  "side": "white",
+  "intro": "White opens the center at once with 3.d4. Play is open and direct, and White gets free piece play with little theory to remember.",
+  "main": [
+    {"move": "e4", "say": "Take the center."},
+    "e5",
+    {"move": "Nf3", "say": "Attack e5."},
+    "Nc6",
+    {"move": "d4", "say": "The Scotch: open the center straight away.", "arrows": ["d4e5"]},
+    {"move": "exd4", "say": "Black takes; holding e5 with ...d6 would be passive."},
+    {"move": "Nxd4", "say": "Retake with the knight. White has a free, central position."}
+  ],
+  "branches": [
+    {
+      "name": "Classical 4...Bc5",
+      "intro": "Black develops the bishop with a threat on the d4 knight.",
+      "moves": [
+        {"move": "Bc5", "say": "Black attacks d4 a second time."},
+        {"move": "Nxc6", "say": "Trade knights before d4 falls."},
+        {"move": "Qf6", "say": "Black threatens mate on f2.", "arrows": ["f6f2", "c5f2"], "marks": ["f2"]},
+        {"move": "Qd2", "say": "Guard f2 and stay flexible."},
+        "dxc6",
+        {"move": "Nc3", "say": "Develop."},
+        {"move": "Be6", "say": "Black develops and eyes White's queenside."},
+        {"move": "Na4", "say": "Hit the bishop. Trading it removes Black's best piece.", "arrows": ["a4c5"]}
+      ]
+    },
+    {
+      "name": "Mieses 4...Nf6",
+      "intro": "Black counterattacks e4. White trades on c6, pushes e5, and gains space.",
+      "moves": [
+        {"move": "Nf6", "say": "Black hits e4."},
+        {"move": "Nxc6", "say": "Trade first, so the knight can't go to d4 or e5 later."},
+        "bxc6",
+        {"move": "e5", "say": "Gain space and kick the knight."},
+        {"move": "Qe7", "say": "Black pins the e5 pawn to the king."},
+        {"move": "Qe2", "say": "Unpin."},
+        {"move": "Nd5", "say": "The knight jumps to a central square."},
+        {"move": "c4", "say": "Kick it again."},
+        {"move": "Ba6", "say": "Black pins the c4 pawn to the queen."},
+        {"move": "b3", "say": "Defend c4. White has space; Black has activity."}
+      ]
+    }
+  ]
+}

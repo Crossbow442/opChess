@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "name": "Elephant Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "In the Queen's Gambit Declined, White grabs a pawn on d5 that looks free. Black loses the queen but wins a piece back.",
+  "main": [
+    "d4",
+    "d5",
+    "c4",
+    {
+      "move": "e6",
+      "say": "The Queen's Gambit Declined."
+    },
+    "Nc3",
+    "Nf6",
+    "Bg5",
+    {
+      "move": "Nbd7",
+      "say": "Develop. The trap is set."
+    },
+    {
+      "move": "cxd5",
+      "say": "White trades."
+    },
+    {
+      "move": "exd5",
+      "say": "Retake."
+    },
+    {
+      "move": "Nxd5",
+      "say": "White grabs the d5 pawn: the knight looks free because f6 is pinned."
+    },
+    {
+      "move": "Nxd5",
+      "say": "Take it anyway! The pin isn't real.",
+      "arrows": [
+        "f6d5"
+      ]
+    },
+    {
+      "move": "Bxd8",
+      "say": "White takes your queen."
+    },
+    {
+      "move": "Bb4+",
+      "say": "Check! White must give the queen back.",
+      "arrows": [
+        "b4e1"
+      ]
+    },
+    {
+      "move": "Qd2",
+      "say": "The only block."
+    },
+    {
+      "move": "Bxd2+",
+      "say": "Take the queen."
+    },
+    {
+      "move": "Kxd2",
+      "say": "White retakes."
+    },
+    {
+      "move": "Kxd8",
+      "say": "Take the bishop. Black is a piece up."
+    }
+  ]
+}

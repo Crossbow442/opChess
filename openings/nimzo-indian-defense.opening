@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "Nimzo-Indian Defense",
+  "side": "black",
+  "intro": "3...Bb4 pins the c3 knight and fights for e4. Black is often happy to give the bishop for the knight and double White's pawns.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "Nf6", "say": "Develop and stop e4 for now."},
+    {"move": "c4", "say": "White grabs more space."},
+    {"move": "e6", "say": "Open the f8 bishop."},
+    {"move": "Nc3", "say": "White prepares e4."},
+    {"move": "Bb4", "say": "The Nimzo: pin the knight so e4 is hard to play.", "arrows": ["b4e1"], "marks": ["e4"]}
+  ],
+  "branches": [
+    {
+      "name": "Rubinstein 4.e3",
+      "intro": "White develops calmly. Black castles, strikes with ...d5 and ...c5, and trades on c3 at the right moment.",
+      "moves": [
+        {"move": "e3", "say": "The Rubinstein: solid development."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Bd3", "say": "White develops."},
+        {"move": "d5", "say": "Take the center."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "c5", "say": "Hit d4."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Nc6", "say": "Pile up on d4."},
+        {"move": "a3", "say": "White asks the bishop."},
+        {"move": "Bxc3", "say": "Take, doubling the pawns."},
+        {"move": "bxc3", "say": "White has the bishop pair."},
+        {"move": "dxc4", "say": "Take, so White's bishop must spend a move."},
+        {"move": "Bxc4", "say": "White retakes."},
+        {"move": "Qc7", "say": "Stop e4 and eye the c-file."}
+      ]
+    },
+    {
+      "name": "Classical 4.Qc2",
+      "intro": "4.Qc2 avoids doubled pawns. Black trades on c3 anyway and fianchettoes the c8 bishop.",
+      "moves": [
+        {"move": "Qc2", "say": "White guards c3 with the queen."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "a3", "say": "White asks the bishop."},
+        {"move": "Bxc3+", "say": "Take."},
+        {"move": "Qxc3", "say": "White has the bishop pair."},
+        {"move": "b6", "say": "Fianchetto: fight for e4 from b7."},
+        {"move": "Bg5", "say": "White pins the knight."},
+        {"move": "Bb7", "say": "The bishop hits e4 and g2.", "arrows": ["b7g2"]},
+        {"move": "f3", "say": "White stops ...Ne4."},
+        {"move": "h6", "say": "Ask the bishop."},
+        {"move": "Bh4", "say": "White keeps the pin."},
+        {"move": "d5", "say": "Strike in the center."}
+      ]
+    },
+    {
+      "name": "Sämisch 4.a3",
+      "intro": "White forces the trade on c3 at once to get the bishop pair and a big center. Black blocks it and attacks the c4 pawn.",
+      "moves": [
+        {"move": "a3", "say": "White forces the issue."},
+        {"move": "Bxc3+", "say": "Take."},
+        {"move": "bxc3", "say": "Doubled c-pawns, but a strong center."},
+        {"move": "c5", "say": "Fix the c-pawns."},
+        {"move": "e3", "say": "White develops."},
+        {"move": "Nc6", "say": "Pressure d4."},
+        {"move": "Bd3", "say": "White develops."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "Ne2", "say": "White prepares e4 and f4."},
+        {"move": "b6", "say": "Prepare ...Ba6 to hit c4."},
+        {"move": "e4", "say": "White takes the center."},
+        {"move": "Ne8", "say": "Capablanca's idea: dodge the pin and prepare ...f5."}
+      ]
+    }
+  ]
+}

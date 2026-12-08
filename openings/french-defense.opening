@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "name": "French Defense",
+  "side": "black",
+  "intro": "1...e6 and 2...d5 challenge e4 with a solid pawn chain. Black accepts a cramped position for counterplay with ...c5 and ...f6.",
+  "main": [
+    {"move": "e4", "say": "White takes the center."},
+    {"move": "e6", "say": "Prepare ...d5."},
+    {"move": "d4", "say": "White takes the whole center."},
+    {"move": "d5", "say": "Challenge e4 at once.", "arrows": ["d5e4"]}
+  ],
+  "branches": [
+    {
+      "name": "Advance Variation",
+      "intro": "3.e5 gains space. Black attacks the base of White's pawn chain, d4.",
+      "moves": [
+        {"move": "e5", "say": "White locks the center."},
+        {"move": "c5", "say": "Hit the base of the chain.", "arrows": ["c5d4"]},
+        {"move": "c3", "say": "White supports d4."},
+        {"move": "Nc6", "say": "Pile up on d4."},
+        {"move": "Nf3", "say": "White guards d4 again."},
+        {"move": "Qb6", "say": "Pile up on d4 and b2.", "arrows": ["b6b2"]},
+        {"move": "Be2", "say": "White prepares to castle."},
+        {"move": "cxd4", "say": "Release the tension now."},
+        {"move": "cxd4", "say": "White retakes."},
+        {"move": "Nh6", "say": "The knight heads for f5 to hit d4 again."},
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "Nf5", "say": "Now d4 is attacked four times.", "marks": ["d4"]},
+        {"move": "Na4", "say": "White hits the queen."},
+        {"move": "Qa5+", "say": "Move the queen with check."},
+        {"move": "Bd2", "say": "White blocks."},
+        {"move": "Bb4", "say": "Pin the bishop and add pressure."},
+        {"move": "Bc3", "say": "White blocks again."},
+        {"move": "b5", "say": "Attack the a4 knight. Black has strong pressure."}
+      ]
+    },
+    {
+      "name": "Winawer",
+      "intro": "After 3.Nc3, 3...Bb4 pins the knight. Black gives up the bishop to damage White's pawns.",
+      "moves": [
+        {"move": "Nc3", "say": "White defends e4."},
+        {"move": "Bb4", "say": "The Winawer: pin the defender of e4."},
+        {"move": "e5", "say": "White gains space."},
+        {"move": "c5", "say": "Strike at the base, d4."},
+        {"move": "a3", "say": "White asks the bishop."},
+        {"move": "Bxc3+", "say": "Take, doubling White's pawns."},
+        {"move": "bxc3", "say": "White has the bishop pair but weak pawns."},
+        {"move": "Ne7", "say": "Develop toward f5 and c6."},
+        {"move": "Qg4", "say": "White goes after g7, now without a dark bishop's defense.", "arrows": ["g4g7"]},
+        {"move": "Qc7", "say": "The Poisoned Pawn: let White take on g7 and hit c3."},
+        {"move": "Qxg7", "say": "White takes."},
+        {"move": "Rg8", "say": "Chase the queen."},
+        {"move": "Qxh7", "say": "White takes another."},
+        {"move": "cxd4", "say": "Black wins central pawns back and opens lines."},
+        {"move": "Ne2", "say": "White guards c3."},
+        {"move": "Nbc6", "say": "Develop and hit e5. A very sharp fight."}
+      ]
+    },
+    {
+      "name": "Classical 3...Nf6",
+      "parent": "Winawer",
+      "at": 5,
+      "intro": "After 3.Nc3, 3...Nf6 is the classical answer. After 4.e5 the knight goes to d7, and Black attacks the chain with ...c5.",
+      "moves": [
+        {"move": "Nf6", "say": "Develop and attack e4."},
+        {"move": "e5", "say": "White kicks the knight."},
+        {"move": "Nfd7", "say": "Retreat, ready to hit e5 and c5."},
+        {"move": "f4", "say": "White supports e5."},
+        {"move": "c5", "say": "Strike at d4."},
+        {"move": "Nf3", "say": "White guards d4."},
+        {"move": "Nc6", "say": "Pile up on d4."},
+        {"move": "Be3", "say": "White guards d4 once more."},
+        {"move": "cxd4", "say": "Release the tension."},
+        {"move": "Nxd4", "say": "White retakes."},
+        {"move": "Bc5", "say": "Hit the d4 knight again."},
+        {"move": "Qd2", "say": "White prepares O-O-O."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "O-O-O", "say": "White's king goes the other way."},
+        {"move": "a6", "say": "Prepare ...b5 to storm the queenside."}
+      ]
+    },
+    {
+      "name": "Tarrasch 3.Nd2",
+      "intro": "3.Nd2 avoids the Winawer pin. Black strikes with ...c5 and gets free play with an isolated pawn.",
+      "moves": [
+        {"move": "Nd2", "say": "White defends e4 and keeps c3 free."},
+        {"move": "c5", "say": "Hit the center at once."},
+        {"move": "exd5", "say": "White trades."},
+        {"move": "exd5", "say": "Recapture with the pawn for free piece play."},
+        {"move": "Ngf3", "say": "White develops."},
+        {"move": "Nc6", "say": "Develop and guard d4."},
+        {"move": "Bb5", "say": "White pins the knight."},
+        {"move": "Bd6", "say": "Develop, aiming at h2."},
+        {"move": "dxc5", "say": "White takes."},
+        {"move": "Bxc5", "say": "Recapture. Black has an isolated d-pawn but active pieces."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Nge7", "say": "Develop, keeping f-pawn free and the pin harmless."},
+        {"move": "Nb3", "say": "White hits the bishop and eyes d4."},
+        {"move": "Bd6", "say": "Keep the bishop on its good diagonal."}
+      ]
+    }
+  ]
+}

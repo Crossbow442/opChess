@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Dutch Defense",
+  "side": "black",
+  "intro": "1...f5 grabs e4 from the side and prepares a kingside attack. Ambitious, and a little risky for Black's king.",
+  "main": [
+    {"move": "d4", "say": "White takes the center."},
+    {"move": "f5", "say": "The Dutch: control e4.", "marks": ["e4"]}
+  ],
+  "branches": [
+    {
+      "name": "Leningrad",
+      "intro": "Black fianchettoes the king's bishop, a mix of the Dutch and the King's Indian.",
+      "moves": [
+        {"move": "g3", "say": "White fianchettoes."},
+        {"move": "Nf6", "say": "Develop."},
+        {"move": "Bg2", "say": "White develops."},
+        {"move": "g6", "say": "The Leningrad."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "Bg7", "say": "The bishop on the long diagonal."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "O-O", "say": "Castle."},
+        {"move": "c4", "say": "White grabs space."},
+        {"move": "d6", "say": "Prepare ...e5."},
+        {"move": "Nc3", "say": "White develops."},
+        {"move": "Qe8", "say": "Support ...e5, and the queen may swing to h5."},
+        {"move": "d5", "say": "White stops ...e5."},
+        {"move": "a5", "say": "Secure c5 for the knight."}
+      ]
+    },
+    {
+      "name": "Stonewall",
+      "intro": "Pawns on c6, d5, e6 and f5 form a stone wall. Black gets e4 as a home for the knight.",
+      "moves": [
+        {"move": "c4", "say": "White grabs space."},
+        {"move": "Nf6", "say": "Develop."},
+        {"move": "g3", "say": "White fianchettoes."},
+        {"move": "e6", "say": "Prepare ...d5."},
+        {"move": "Bg2", "say": "White develops."},
+        {"move": "d5", "say": "The wall goes up."},
+        {"move": "Nf3", "say": "White develops."},
+        {"move": "c6", "say": "The Stonewall is complete."},
+        {"move": "O-O", "say": "White castles."},
+        {"move": "Bd6", "say": "The bishop eyes h2."},
+        {"move": "b3", "say": "White plans Ba3 to trade Black's good bishop."},
+        {"move": "Qe7", "say": "Stop Ba3."},
+        {"move": "Bb2", "say": "White develops."},
+        {"move": "O-O", "say": "Castle. Black plans ...Ne4 and a kingside attack."}
+      ]
+    },
+    {
+      "name": "Staunton Gambit",
+      "intro": "2.e4 gives a pawn to attack Black's loosened king. Black takes and develops calmly.",
+      "moves": [
+        {"move": "e4", "say": "The Staunton Gambit."},
+        {"move": "fxe4", "say": "Take."},
+        {"move": "Nc3", "say": "White attacks e4."},
+        {"move": "Nf6", "say": "Defend."},
+        {"move": "Bg5", "say": "White pins the defender."},
+        {"move": "g6", "say": "Fianchetto."},
+        {"move": "f3", "say": "White opens lines."},
+        {"move": "exf3", "say": "Take again."},
+        {"move": "Nxf3", "say": "White has a lead in development for the pawn."},
+        {"move": "Bg7", "say": "Develop."},
+        {"move": "Bd3", "say": "White aims at the king."},
+        {"move": "O-O", "say": "Castle. Black is a pawn up but must defend carefully."}
+      ]
+    }
+  ]
+}

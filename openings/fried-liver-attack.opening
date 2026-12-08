@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "name": "Fried Liver Attack",
+  "category": "trap",
+  "side": "white",
+  "intro": "In the Two Knights, 5...Nxd5? lets White sacrifice the knight on f7 and drag Black's king into the open.",
+  "main": [
+    "e4",
+    "e5",
+    "Nf3",
+    "Nc6",
+    {
+      "move": "Bc4",
+      "say": "Aim at f7."
+    },
+    {
+      "move": "Nf6",
+      "say": "The Two Knights Defense."
+    },
+    {
+      "move": "Ng5",
+      "say": "Attack f7 twice.",
+      "arrows": [
+        "g5f7",
+        "c4f7"
+      ]
+    },
+    "d5",
+    {
+      "move": "exd5",
+      "say": "Take."
+    },
+    {
+      "move": "Nxd5",
+      "say": "The mistake. 5...Na5 is correct."
+    },
+    {
+      "move": "Nxf7",
+      "say": "The Fried Liver sacrifice: the knight takes f7, forking the queen and rook.",
+      "arrows": [
+        "f7d8",
+        "f7h8"
+      ]
+    },
+    {
+      "move": "Kxf7",
+      "say": "Black takes; the king is out in the open."
+    },
+    {
+      "move": "Qf3+",
+      "say": "Check, and the d5 knight is pinned and attacked twice.",
+      "arrows": [
+        "f3d5",
+        "c4d5"
+      ]
+    },
+    {
+      "move": "Ke6",
+      "say": "The king must defend d5."
+    },
+    {
+      "move": "Nc3",
+      "say": "Attack the pinned knight a third time."
+    },
+    {
+      "move": "Ncb4",
+      "say": "Black defends it again."
+    },
+    {
+      "move": "O-O",
+      "say": "Bring the rook. The king on e6 can't run."
+    },
+    {
+      "move": "c6",
+      "say": "Black adds another defender."
+    },
+    {
+      "move": "d4",
+      "say": "Open the center against the exposed king. Re1 comes next, with a lasting attack."
+    }
+  ],
+  "branches": [
+    {
+      "name": "7...Kg8??",
+      "at": 13,
+      "intro": "If the king runs back to g8, it walks into mate.",
+      "moves": [
+        {
+          "move": "Kg8",
+          "say": "The king hides on g8."
+        },
+        {
+          "move": "Bxd5+",
+          "say": "Take the knight with check."
+        },
+        {
+          "move": "Qxd5",
+          "say": "Black's queen takes back."
+        },
+        {
+          "move": "Qxd5+",
+          "say": "Trade queens with check."
+        },
+        {
+          "move": "Be6",
+          "say": "Black blocks."
+        },
+        {
+          "move": "Qxe6#",
+          "say": "Checkmate: the king is boxed in by its own pieces."
+        }
+      ]
+    }
+  ]
+}

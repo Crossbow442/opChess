@@ -1,0 +1,94 @@
+{
+  "format": 1,
+  "name": "Budapest Gambit Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "The Budapest Gambit hides a famous trap: if White takes the bishop on b4, the knight gives a smothered-style mate on d3.",
+  "main": [
+    "d4",
+    "Nf6",
+    "c4",
+    {
+      "move": "e5",
+      "say": "The Budapest Gambit."
+    },
+    "dxe5",
+    {
+      "move": "Ng4",
+      "say": "Win e5 back."
+    },
+    "Nf3",
+    {
+      "move": "Nc6",
+      "say": "Pile up on e5."
+    },
+    "Bf4",
+    {
+      "move": "Bb4+",
+      "say": "Check."
+    },
+    {
+      "move": "Nbd2",
+      "say": "White blocks with the knight."
+    },
+    {
+      "move": "Qe7",
+      "say": "Pile up on e5 and line up on the e-file.",
+      "arrows": [
+        "e7e1"
+      ]
+    },
+    {
+      "move": "a3",
+      "say": "White attacks the bishop."
+    },
+    {
+      "move": "Ngxe5",
+      "say": "Ignore the bishop. Take e5."
+    },
+    {
+      "move": "axb4",
+      "say": "White grabs the bishop. A blunder."
+    },
+    {
+      "move": "Nd3#",
+      "say": "Checkmate! The e2 pawn can't take: it's pinned by the queen.",
+      "marks": [
+        "e1"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "The correct 8.Nxe5",
+      "at": 14,
+      "intro": "A careful White trades on e5 instead. Black is fine, with the pawn back.",
+      "moves": [
+        {
+          "move": "Nxe5",
+          "say": "White trades knights."
+        },
+        {
+          "move": "Nxe5",
+          "say": "Retake."
+        },
+        {
+          "move": "e3",
+          "say": "White frees the king."
+        },
+        {
+          "move": "Bxd2+",
+          "say": "Trade the bishop before it's lost."
+        },
+        {
+          "move": "Qxd2",
+          "say": "White retakes."
+        },
+        {
+          "move": "d6",
+          "say": "Solid. Material is equal."
+        }
+      ]
+    }
+  ]
+}

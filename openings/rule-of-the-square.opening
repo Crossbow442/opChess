@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "name": "Rule of the Square",
+  "category": "endgame",
+  "goal": "draw",
+  "side": "black",
+  "intro": "Can your king catch a passed pawn? Draw a square from the pawn to its queening rank. If your king can step inside it, the pawn is caught.",
+  "fen": "8/8/8/5k2/P7/8/8/7K b - - 0 1",
+  "main": [
+    {
+      "move": "Ke5",
+      "say": "Step into the square (a4-a8-e8-e4). You'll catch the pawn.",
+      "marks": [
+        "e4",
+        "e8",
+        "a8"
+      ]
+    },
+    {
+      "move": "a5",
+      "say": "The pawn runs."
+    },
+    {
+      "move": "Kd6",
+      "say": "Stay inside the shrinking square."
+    },
+    {
+      "move": "a6",
+      "say": "Keep running."
+    },
+    {
+      "move": "Kc7",
+      "say": "Still inside."
+    },
+    {
+      "move": "a7",
+      "say": "One step from queening."
+    },
+    {
+      "move": "Kb7",
+      "say": "Cover a8."
+    },
+    {
+      "move": "a8=Q+",
+      "say": "White promotes anyway."
+    },
+    {
+      "move": "Kxa8",
+      "say": "Take it. King against king is a draw."
+    }
+  ]
+}

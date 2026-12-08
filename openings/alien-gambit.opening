@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "name": "Alien Gambit",
+  "category": "trap",
+  "side": "white",
+  "intro": "A wild knight sacrifice on f7 against the Caro-Kann. Engines call it dubious, but Black is easily mated if they get greedy.",
+  "main": [
+    "e4",
+    {
+      "move": "c6",
+      "say": "The Caro-Kann."
+    },
+    "d4",
+    "d5",
+    "Nc3",
+    "dxe4",
+    "Nxe4",
+    "Nf6",
+    {
+      "move": "Ng5",
+      "say": "Eye f7."
+    },
+    {
+      "move": "h6",
+      "say": "Black kicks the knight."
+    },
+    {
+      "move": "Nxf7",
+      "say": "The Alien Gambit: sacrifice it on f7!"
+    },
+    "Kxf7",
+    {
+      "move": "Nf3",
+      "say": "Develop. The knight heads for e5."
+    },
+    {
+      "move": "Bf5",
+      "say": "Black develops."
+    },
+    {
+      "move": "Ne5",
+      "say": "A monster knight on e5."
+    },
+    {
+      "move": "Kg8",
+      "say": "The king hides."
+    },
+    {
+      "move": "Bc4+",
+      "say": "Check along the diagonal.",
+      "arrows": [
+        "c4g8"
+      ]
+    },
+    {
+      "move": "Kh7",
+      "say": "The king steps to h7."
+    },
+    {
+      "move": "g4",
+      "say": "Chase the bishop."
+    },
+    {
+      "move": "Be4",
+      "say": "Black's bishop eyes the h1 rook."
+    },
+    {
+      "move": "g5",
+      "say": "Attack the f6 knight and open g6."
+    },
+    {
+      "move": "Bxh1",
+      "say": "Black grabs the rook. A mistake."
+    },
+    {
+      "move": "g6#",
+      "say": "Checkmate: the pawn is protected by the e5 knight.",
+      "marks": [
+        "h7"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "7...e6",
+      "at": 13,
+      "intro": "If Black plays 7...e6, the knight jumps in with check and forks.",
+      "moves": [
+        {
+          "move": "e6",
+          "say": "Black opens the bishop."
+        },
+        {
+          "move": "Ne5+",
+          "say": "Check."
+        },
+        {
+          "move": "Ke7",
+          "say": "The king steps up. A mistake."
+        },
+        {
+          "move": "Ng6+",
+          "say": "Fork the king and the h8 rook.",
+          "arrows": [
+            "g6h8"
+          ]
+        }
+      ]
+    }
+  ]
+}

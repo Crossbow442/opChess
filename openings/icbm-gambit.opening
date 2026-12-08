@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "name": "ICBM Gambit",
+  "category": "trap",
+  "side": "white",
+  "intro": "The Intercontinental Ballistic Missile: a Scandinavian trick where a quiet ...h6 lets White win Black's queen from across the board.",
+  "main": [
+    "e4",
+    {
+      "move": "d5",
+      "say": "The Scandinavian."
+    },
+    {
+      "move": "Nf3",
+      "say": "Offer the e-pawn."
+    },
+    "dxe4",
+    {
+      "move": "Ng5",
+      "say": "Attack the pawn and eye f7.",
+      "arrows": [
+        "g5f7"
+      ]
+    },
+    "Nf6",
+    {
+      "move": "d3",
+      "say": "Gambit a second pawn to open lines."
+    },
+    "exd3",
+    {
+      "move": "Bxd3",
+      "say": "Now the bishop and queen line up on the d-file and the b1-h7 diagonal."
+    },
+    {
+      "move": "h6",
+      "say": "Black kicks the knight. This is the mistake."
+    },
+    {
+      "move": "Nxf7",
+      "say": "Sacrifice! The knight forks the queen and rook.",
+      "arrows": [
+        "f7d8",
+        "f7h8"
+      ]
+    },
+    {
+      "move": "Kxf7",
+      "say": "Black takes."
+    },
+    {
+      "move": "Bg6+",
+      "say": "Another sacrifice, clearing the d-file with check.",
+      "arrows": [
+        "d1d8"
+      ]
+    },
+    {
+      "move": "Kxg6",
+      "say": "Black takes the bishop."
+    },
+    {
+      "move": "Qxd8",
+      "say": "The missile lands: you win Black's queen."
+    }
+  ]
+}

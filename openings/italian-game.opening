@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "name": "Italian Game",
+  "side": "white",
+  "intro": "White develops fast and aims the bishop at f7, the weakest square in Black's camp. One of the oldest openings, and still played at the top.",
+  "main": [
+    {"move": "e4", "say": "Take the center and free the bishop and queen."},
+    "e5",
+    {"move": "Nf3", "say": "Develop with tempo: the knight attacks e5.", "arrows": ["f3e5"]},
+    "Nc6",
+    {"move": "Bc4", "say": "The Italian bishop. It aims straight at f7, guarded only by the king.", "arrows": ["c4f7"], "marks": ["f7"]}
+  ],
+  "branches": [
+    {
+      "name": "Giuoco Piano",
+      "intro": "The 'quiet game': Black mirrors White with 3...Bc5. In the classical line White builds a big center with c3 and d4.",
+      "moves": [
+        {"move": "Bc5", "say": "Black's bishop aims at f2 in the same way."},
+        {"move": "c3", "say": "Prepare d4 to kick the bishop and take the center.", "arrows": ["d2d4"]},
+        "Nf6",
+        {"move": "d4", "say": "Strike now. The e4 pawn hangs, but the center opens for White."},
+        "exd4",
+        {"move": "cxd4", "say": "A big pawn center on d4 and e4."},
+        {"move": "Bb4+", "say": "The bishop checks from b4 to get out of the pawns' way."},
+        {"move": "Bd2", "say": "Block and offer a trade. 7.Nc3 is the sharper Møller Attack."},
+        "Bxd2+",
+        {"move": "Nbxd2", "say": "Retake with the knight; it keeps an eye on e4."},
+        {"move": "d5", "say": "Black hits the center back at once."},
+        {"move": "exd5", "say": "Trade the e-pawn. White is left with an isolated d-pawn but free play."},
+        "Nxd5",
+        {"move": "Qb3", "say": "Attack the d5 knight and the b7 pawn.", "arrows": ["b3d5", "b3b7"]},
+        {"move": "Nce7", "say": "Black guards d5 again."},
+        {"move": "O-O", "say": "Castle; the rooks will come to e1 and c1."},
+        "O-O"
+      ]
+    },
+    {
+      "name": "Giuoco Pianissimo",
+      "parent": "Giuoco Piano",
+      "at": 8,
+      "intro": "The modern way: 5.d3 keeps the center closed and leads to a slow maneuvering game. Most top games with the Italian go this way.",
+      "moves": [
+        {"move": "d3", "say": "Guard e4 and keep the tension. d4 can come later."},
+        "d6",
+        {"move": "O-O", "say": "King to safety."},
+        "O-O",
+        {"move": "Re1", "say": "Support e4 and prepare Nbd2-f1-g3."},
+        {"move": "a6", "say": "Black makes room to keep the bishop after b4."},
+        {"move": "a4", "say": "Gain space on the queenside."},
+        {"move": "Ba7", "say": "The bishop tucks away from any b4 or d4 push."},
+        {"move": "h3", "say": "Take g4 from Black's bishop and knight."},
+        "h6",
+        {"move": "Nbd2", "say": "The knight heads for f1 and g3 to join the kingside."}
+      ]
+    },
+    {
+      "name": "Evans Gambit",
+      "parent": "Giuoco Piano",
+      "at": 6,
+      "intro": "Instead of 4.c3, White throws in 4.b4, a pawn sacrifice that wins time to build the center with c3 and d4.",
+      "moves": [
+        {"move": "b4", "say": "The Evans Gambit: give a pawn to deflect the bishop.", "arrows": ["b4c5"]},
+        "Bxb4",
+        {"move": "c3", "say": "Gain a tempo on the bishop and prepare d4."},
+        "Ba5",
+        {"move": "d4", "say": "Build the center while Black's bishop is out of play."},
+        "exd4",
+        {"move": "O-O", "say": "Castle before recovering the pawn; development comes first."},
+        {"move": "Nge7", "say": "Black develops toward d5 and avoids a pin on f6."},
+        {"move": "cxd4", "say": "Retake. White has a strong center for the pawn."},
+        {"move": "d5", "say": "Black gives back material to finish development."},
+        {"move": "exd5", "say": "Take, and open the e-file."},
+        "Nxd5",
+        {"move": "Ba3", "say": "The bishop covers f8, so Black can't castle kingside.", "arrows": ["a3f8"]}
+      ]
+    },
+    {
+      "name": "Two Knights Defense",
+      "intro": "3...Nf6 attacks e4 and invites 4.Ng5, the most direct try. Black has to give a pawn for activity.",
+      "moves": [
+        {"move": "Nf6", "say": "Black develops and hits e4."},
+        {"move": "Ng5", "say": "Attack f7 twice, with the knight and the bishop.", "arrows": ["g5f7", "c4f7"]},
+        {"move": "d5", "say": "Black blocks the bishop's diagonal."},
+        {"move": "exd5", "say": "Take. Black must not recapture with the knight."},
+        {"move": "Na5", "say": "The main line. 5...Nxd5? allows 6.Nxf7!, the Fried Liver Attack."},
+        {"move": "Bb5+", "say": "Keep the bishop with check."},
+        "c6",
+        {"move": "dxc6", "say": "Take a second pawn."},
+        "bxc6",
+        {"move": "Be2", "say": "Retreat. White is a pawn up and must survive Black's activity."},
+        {"move": "h6", "say": "Black kicks the knight."},
+        {"move": "Nf3", "say": "Back to f3."},
+        {"move": "e4", "say": "Black chases the knight again."},
+        {"move": "Ne5", "say": "The knight sits on a strong central square."},
+        "Bd6",
+        {"move": "d4", "say": "Support the knight. White keeps the extra pawn; Black has the initiative."}
+      ]
+    }
+  ]
+}

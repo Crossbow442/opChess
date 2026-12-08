@@ -1,8 +1,10 @@
-# Openings
+# Lessons
 
-OpenChess teaches openings from the `.opening` files in this folder. The files are read when the
-app runs; they are not compiled in, so you can add or edit one and press **Reload** in the
-Openings list (opening the list also re-reads the folder).
+OpenChess teaches lessons from the `.opening` files in this folder. A file's `category` puts it
+under one of the three tabs of the **Lessons** list: Openings, Traps (traps and gimmicky
+gambits) or Endgames. The files are read when the app runs; they are not compiled in, so you can
+add or edit one and press **Reload** in the Lessons list (opening the list also re-reads the
+folder).
 
 The app looks for this folder next to its executable or up to three levels above it, so
 `cargo run` finds the repo's copy. Inside a macOS `.app` bundle it looks in
@@ -13,19 +15,32 @@ error. `cargo test --release bundled_openings` checks every file in this folder.
 
 ## How a lesson runs
 
-1. **Main line, guided.** The opening's intro is shown first. Then you play your side's moves
-   with a green arrow showing each one, and the app plays the other side's replies.
-2. **Each branch, in file order:**
-   - **Guided.** The board is set up where the branch leaves its parent, and you play the
-     branch's moves with the arrow.
-   - **Practice.** You play the whole line from the first move, from memory. Press H for a
-     hint: the first shows which piece to move, the second shows the move. After two wrong
-     tries, the piece is shown anyway.
+Click a lesson in the list to open its page. It has three buttons:
 
-If there are no branches, the main line is practised once after it is shown.
+- **Learn** walks through every line, guided. The opening's intro is shown first. You play your
+  side's moves with a green arrow showing each one, and the app plays the other side's replies.
+  The main line is taught from the start; each branch is then taught from the point where it
+  leaves its parent.
+- **Practice** plays a line from move 1, from memory. Press H for a hint: the first shows which
+  piece to move, the second shows the move. After two wrong tries, the piece is shown anyway.
+  The page's line picker chooses what to practice: **All lines** (one after another) or any
+  single line, the main line included. "All lines" skips the main line when it is only the
+  shared start of the branches, since practicing them covers it.
+- **Play vs bot** (openings only) opens the bot's strength picker, then starts a game where the
+  bot plays the picked line's moves for its side (a random line if "All lines" is picked). When
+  the line ends, or you play a move that isn't in it, the bot plays on at the chosen strength.
 
-A wrong move is never played. If the move belongs to a different line of the same opening,
+A wrong move is never played. If the move belongs to a different line of the same lesson,
 the lesson names that line.
+
+## Endgame practice
+
+The Endgames tab starts with **Random endgame practice**. It picks a random endgame that has a
+`goal`, and you play it out from its start position against the strongest bot (full Stockfish,
+or the built-in engine without it), with the evaluation hidden and the 50-move rule in force.
+For variety the position may be mirrored (a-file and h-file swapped) and/or have the colours
+swapped, which never changes the result. A `"win"` goal is met by checkmate (or the engine
+resigning); a `"draw"` goal by any draw, or by winning.
 
 ## File format
 
@@ -59,9 +74,11 @@ A `.opening` file is JSON:
 |---|---|---|
 | `format` | yes | Always `1` for now. Files with a newer number are refused. |
 | `name` | yes | Shown in the list and the lesson. |
+| `category` | no | `"opening"` (the default), `"trap"` or `"endgame"`: the tab it is listed under. |
+| `goal` | no | `"win"` or `"draw"`: what the student's side should get from the start position. Endgames with a goal are used for endgame practice (below). |
 | `side` | yes | `"white"` or `"black"`: the side the student plays. The board is turned to face that side. |
 | `intro` | no | Shown before the lesson starts. |
-| `fen` | no | Start position, if not the normal one. |
+| `fen` | no | Start position, if not the normal one. Endgame lessons use it. If the side to move is not the student's, the lesson starts with the other side's move. |
 | `main` | no* | The main line: the moves every branch shares. |
 | `branches` | no* | The variations, taught in this order. |
 

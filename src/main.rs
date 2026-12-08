@@ -1,5 +1,6 @@
 mod analysis;
 mod bot;
+mod eco;
 mod engine;
 #[cfg(test)]
 mod engine_old;
@@ -9,6 +10,7 @@ mod opening;
 mod pieces;
 mod position;
 mod settings;
+mod sound;
 
 use std::cell::RefCell;
 
@@ -16,12 +18,13 @@ use macroquad::miniquad::window::{clipboard_get, clipboard_set};
 use macroquad::prelude::*;
 
 use analysis::Analyzer;
-use bot::{Bot, Level, SideChoice};
+use bot::{Bot, Level, Rng, SideChoice};
 use game::{Game, Outcome};
-use opening::{Lesson, Mode, Phase, Verdict};
+use opening::{Category, Goal, Lesson, Mode, Opening, Phase, Plan, Verdict};
 use pieces::{PIECE_SETS, PieceArt};
 use position::{Color as Side, Kind, Move, Piece, Position, Square, file_of, rank_of, sq};
 use settings::{BOARD_THEMES, Settings};
+use sound::{Cue, SoundBank};
 
 // Layout is designed for a 1100x760 window and scaled to the actual window size.
 const DESIGN_W: f32 = 1112.0;
@@ -34,19 +37,31 @@ const SQUARE: f32 = 80.0;
 const PANEL_X: f32 = 752.0;
 const PANEL_W: f32 = 330.0;
 
-const BG: Color = Color::new(0.16, 0.165, 0.19, 1.0);
-const PANEL_BG: Color = Color::new(0.21, 0.215, 0.245, 1.0);
-const TEXT: Color = Color::new(0.92, 0.92, 0.93, 1.0);
-const TEXT_DIM: Color = Color::new(0.62, 0.63, 0.67, 1.0);
-const LAST_MOVE: Color = Color::new(0.95, 0.85, 0.2, 0.38);
-const SELECTED: Color = Color::new(0.35, 0.75, 0.95, 0.45);
+// A warm charcoal club room with one green, the colour of the felt and the board.
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
+const BG: Color = rgb(38, 36, 33);
+const PANEL_BG: Color = rgb(49, 46, 43);
+/// Inset surfaces inside the panel: lists, the move history.
+const SURFACE: Color = rgb(39, 37, 34);
+const FRAME: Color = rgb(28, 26, 24);
+const TEXT: Color = rgb(238, 235, 230);
+const TEXT_DIM: Color = rgb(163, 157, 149);
+const LAST_MOVE: Color = Color::new(0.97, 0.86, 0.25, 0.42);
+const SELECTED: Color = Color::new(0.98, 0.80, 0.18, 0.55);
 const CHECK: Color = Color::new(0.9, 0.15, 0.15, 0.6);
-const HINT: Color = Color::new(0.1, 0.1, 0.1, 0.25);
-const BUTTON: Color = Color::new(0.30, 0.31, 0.36, 1.0);
-const BUTTON_HOVER: Color = Color::new(0.38, 0.39, 0.45, 1.0);
-const ACCENT: Color = Color::new(0.35, 0.75, 0.95, 1.0);
-const ERROR: Color = Color::new(0.95, 0.45, 0.45, 1.0);
-const GOOD: Color = Color::new(0.45, 0.85, 0.5, 1.0);
+const HINT: Color = Color::new(0.08, 0.07, 0.05, 0.22);
+const BUTTON: Color = rgb(68, 64, 60);
+const BUTTON_HOVER: Color = rgb(86, 81, 76);
+/// Toggle tracks, slider rails and other "off" parts.
+const TRACK: Color = rgb(78, 74, 69);
+const ACCENT: Color = rgb(129, 182, 76);
+const ACCENT_HOVER: Color = rgb(149, 201, 92);
+/// The darker lip under primary buttons.
+const ACCENT_SHADE: Color = rgb(88, 128, 48);
+const ERROR: Color = rgb(236, 108, 92);
+const GOOD: Color = rgb(156, 210, 100);
 /// Lessons: the arrow for the move to play, the author's own arrows, marked squares,
 /// and the square of the piece to move (a practice hint).
 const ARROW_MOVE: Color = Color::new(0.2, 0.72, 0.32, 0.82);
@@ -55,6 +70,10 @@ const MARK: Color = Color::new(0.92, 0.32, 0.22, 0.5);
 const HINT_SQUARE: Color = Color::new(0.2, 0.72, 0.32, 0.5);
 /// Seconds before the lesson plays the other side's move.
 const LESSON_REPLY_DELAY: f64 = 0.6;
+/// How long a move takes to slide across the board.
+const ANIM_SECS: f64 = 0.14;
+/// Seconds the bot "thinks" before a book move when playing a lesson line.
+const BOOK_MOVE_DELAY: f64 = 0.45;
 
 fn window_conf() -> Conf {
     Conf {
@@ -79,6 +98,50 @@ fn load_font(paths: &[&str]) -> Option<Font> {
 
 struct Fonts {
     ui: Option<Font>,
+    /// Titles and primary buttons.
+    bold: Option<Font>,
+}
+
+/// A filled rectangle with rounded corners (pixel units).
+fn rounded_rect(r: Rect, radius: f32, color: Color) {
+    let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+    if rad < 0.5 {
+        draw_rectangle(r.x, r.y, r.w, r.h, color);
+        return;
+    }
+    // One fan of triangles around the centre: nothing overlaps, so translucent colours stay even.
+    const STEPS: usize = 6;
+    let corners = [(r.right() - rad, r.bottom() - rad, 0.0), (r.x + rad, r.bottom() - rad, 90.0), (r.x + rad, r.y + rad, 180.0), (r.right() - rad, r.y + rad, 270.0)];
+    let mut ring = Vec::with_capacity(4 * (STEPS + 1));
+    for (cx, cy, start) in corners {
+        for i in 0..=STEPS {
+            let a = (start + 90.0 * i as f32 / STEPS as f32).to_radians();
+            ring.push(vec2(cx + rad * a.cos(), cy + rad * a.sin()));
+        }
+    }
+    let c = r.center();
+    for i in 0..ring.len() {
+        draw_triangle(c, ring[i], ring[(i + 1) % ring.len()], color);
+    }
+}
+
+/// A rounded outline (pixel units).
+fn rounded_outline(r: Rect, radius: f32, thickness: f32, color: Color) {
+    let rad = radius.min(r.w / 2.0).min(r.h / 2.0);
+    let t = thickness;
+    draw_rectangle(r.x + rad, r.y, r.w - 2.0 * rad, t, color);
+    draw_rectangle(r.x + rad, r.bottom() - t, r.w - 2.0 * rad, t, color);
+    draw_rectangle(r.x, r.y + rad, t, r.h - 2.0 * rad, color);
+    draw_rectangle(r.right() - t, r.y + rad, t, r.h - 2.0 * rad, color);
+    let arcs = [(r.x + rad, r.y + rad, 180.0), (r.right() - rad, r.y + rad, 270.0), (r.right() - rad, r.bottom() - rad, 0.0), (r.x + rad, r.bottom() - rad, 90.0)];
+    for (cx, cy, start) in arcs {
+        draw_arc(cx, cy, 16, rad - t / 2.0, start, t, 90.0, color);
+    }
+}
+
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color::new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
 }
 
 /// Window-scaled layout helpers.
@@ -121,6 +184,55 @@ struct BotGame {
     requested_at: Option<usize>,
     /// The end of the game has been announced.
     announced: bool,
+    /// Set for endgame practice: the game started from an endgame position with a goal.
+    drill: Option<Drill>,
+    /// Set for "play the line": the bot follows a lesson line until it ends or the player
+    /// leaves it.
+    book: Option<Book>,
+    /// When the bot's next book move is due (book moves get a short, human-like pause).
+    book_due_at: Option<f64>,
+}
+
+/// A lesson line the bot plays from (Play in the Lessons list).
+#[derive(Clone)]
+struct Book {
+    opening: Opening,
+    /// The line picked in the Lessons list; `None` means a random line each game.
+    choice: Option<usize>,
+    /// The line followed in this game.
+    line: usize,
+    /// Still on the line.
+    on_book: bool,
+}
+
+impl Book {
+    fn moves(&self) -> Vec<Move> {
+        self.opening.lines[self.line].steps.iter().map(|s| s.mv).collect()
+    }
+
+    fn line_name(&self) -> &str {
+        &self.opening.lines[self.line].name
+    }
+}
+
+/// Endgame practice: an endgame lesson's start position (possibly mirrored or with the colours
+/// swapped), played out against the strongest bot.
+#[derive(Clone)]
+struct Drill {
+    name: String,
+    goal: Goal,
+    start: Position,
+    human: Side,
+}
+
+impl Drill {
+    /// Did the finished game reach the goal?
+    fn reached(&self, outcome: Outcome) -> bool {
+        match outcome {
+            Outcome::Checkmate { winner } | Outcome::Resignation { winner } => winner == self.human,
+            _ => self.goal == Goal::Draw,
+        }
+    }
 }
 
 /// A bot-vs-bot match: one or more games between bots A and B, alternating colours.
@@ -173,6 +285,79 @@ impl BotMatch {
         g.set_tag("White", &format!("OpenChess bot ({})", white.label()));
         g.set_tag("Black", &format!("OpenChess bot ({})", black.label()));
         g
+    }
+}
+
+/// What the opening label was computed for: (viewed match game, shown ply, move count, start
+/// position, last move shown).
+type LabelKey = (Option<usize>, usize, usize, Position, Option<Move>);
+
+/// A move sliding across the board, from `before` to `after`.
+struct MoveAnim {
+    before: Position,
+    after: Position,
+    mv: Move,
+    start: f64,
+}
+
+impl MoveAnim {
+    /// Eased progress 0..1, or None once finished.
+    fn progress(&self) -> Option<f32> {
+        let t = ((get_time() - self.start) / ANIM_SECS) as f32;
+        (t < 1.0).then(|| 1.0 - (1.0 - t.max(0.0)).powi(3))
+    }
+
+    /// The pieces in flight: (piece, from, to). Castling moves the rook too.
+    fn flights(&self) -> Vec<(Piece, Square, Square)> {
+        let Some(piece) = self.after.piece_at(self.mv.to) else { return Vec::new() };
+        let mut out = vec![(piece, self.mv.from, self.mv.to)];
+        if self.before.is_castling(self.mv) {
+            let rank = rank_of(self.mv.from);
+            let (rf, rt) = if file_of(self.mv.to) > file_of(self.mv.from) { (7, 5) } else { (0, 3) };
+            if let Some(rook) = self.after.piece_at(sq(rt, rank)) {
+                out.push((rook, sq(rf, rank), sq(rt, rank)));
+            }
+        }
+        out
+    }
+}
+
+/// A scrap of confetti (design units).
+struct Confetti {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    spin: f32,
+    angle: f32,
+    size: f32,
+    color: Color,
+    born: f64,
+}
+
+/// What the feedback layer saw last frame, to notice new moves, results and lesson steps.
+struct Seen {
+    start: Position,
+    len: usize,
+    last: Option<Move>,
+    outcome: Option<Outcome>,
+    view: (Option<usize>, usize),
+    lesson: Option<(usize, Phase)>,
+}
+
+/// The sound for a move, chess.com style: check beats everything, then promotion, castling,
+/// capture.
+fn move_cue(before: &Position, m: Move, after: &Position) -> Cue {
+    if after.in_check() {
+        Cue::Check
+    } else if m.promotion.is_some() {
+        Cue::Promote
+    } else if before.is_castling(m) {
+        Cue::Castle
+    } else if before.is_capture(m) || before.is_en_passant(m) {
+        Cue::Capture
+    } else {
+        Cue::Move
     }
 }
 
@@ -229,19 +414,42 @@ struct App {
     slider_drag: Option<u8>,
     /// When Resign was first clicked; a second click within a few seconds confirms.
     resign_armed_at: Option<f64>,
-    /// The openings list is open in the side panel.
+    /// The Lessons list is open in the side panel.
     show_openings: bool,
     /// The openings folder and what was found in it (re-read whenever the list opens).
     library_dir: Option<std::path::PathBuf>,
     library: Result<Vec<opening::Entry>, String>,
     openings_scroll: usize,
+    /// The tab shown in the Lessons list.
+    lessons_tab: Category,
     /// A broken opening file whose error is shown under the list.
     openings_detail: Option<usize>,
+    /// The lesson whose page (Learn / Practice / Play) is open in the Lessons list.
+    lesson_page: Option<usize>,
+    /// The line picked on that page: `None` is "all lines".
+    line_choice: Option<usize>,
+    /// Playing a lesson line: the bot setup panel shows the line instead of the usual choices.
+    play_setup: Option<(Opening, Option<usize>)>,
     lesson: Option<Lesson>,
     /// The lesson plays the other side's move no earlier than this.
     lesson_reply_at: f64,
     /// What the lesson said about the student's last try: (text, is_error).
     lesson_feedback: Option<(String, bool)>,
+    /// Eased hover highlights, keyed by widget position.
+    hover: RefCell<std::collections::HashMap<(i32, i32), f32>>,
+    /// Opening names, and the last one looked up: (what was looked up, the answer).
+    names: eco::OpeningNames,
+    label_cache: RefCell<Option<(LabelKey, Option<(String, String)>)>>,
+    sounds: Option<SoundBank>,
+    /// Cues waiting to be played (they land with the sliding piece): (when, cue).
+    queued: Vec<(f64, Cue)>,
+    seen: Option<Seen>,
+    anim: Option<MoveAnim>,
+    confetti: Vec<Confetti>,
+    /// The last move was dropped by dragging, so it doesn't slide.
+    dropped: bool,
+    /// When the current lesson chapter ended (for the title's pop).
+    lesson_done_at: Option<f64>,
 }
 
 impl App {
@@ -279,10 +487,24 @@ impl App {
             library_dir: None,
             library: Ok(Vec::new()),
             openings_scroll: 0,
+            lessons_tab: Category::Opening,
             openings_detail: None,
+            lesson_page: None,
+            line_choice: None,
+            play_setup: None,
             lesson: None,
             lesson_reply_at: 0.0,
             lesson_feedback: None,
+            hover: RefCell::new(std::collections::HashMap::new()),
+            names: eco::OpeningNames::load(),
+            label_cache: RefCell::new(None),
+            sounds: None,
+            queued: Vec::new(),
+            seen: None,
+            anim: None,
+            confetti: Vec::new(),
+            dropped: false,
+            lesson_done_at: None,
         }
     }
 
@@ -442,6 +664,7 @@ impl App {
         let (a, b) = m.names();
         let games = m.games_total;
         self.bot_match = Some(m);
+        self.cue(Cue::Start);
         self.reset_interaction();
         self.history_key = None;
         self.flipped = false;
@@ -488,6 +711,7 @@ impl App {
                 Some(t) if now - t >= MATCH_PAUSE && index + 1 < m.games_total => {
                     let next = m.new_game(index + 1);
                     m.finished.push(std::mem::replace(&mut self.game, next));
+                    self.queued.push((now, Cue::Start));
                     m.requested_at = None;
                     m.ended_at = None;
                     // Someone browsing the game that just ended keeps looking at it.
@@ -514,6 +738,12 @@ impl App {
     }
 
     // ------------------------------------------------------------ bot games
+
+    /// The normal bot setup (not for a lesson line).
+    fn open_bot_setup_fresh(&mut self) {
+        self.play_setup = None;
+        self.open_bot_setup();
+    }
 
     fn open_bot_setup(&mut self) {
         // Start the engine now so it is ready by the time the game starts.
@@ -545,11 +775,138 @@ impl App {
             show_eval: self.settings.bot_show_eval,
             requested_at: None,
             announced: false,
+            drill: None,
+            book: None,
+            book_due_at: None,
         });
         self.show_bot_setup = false;
         self.resign_armed_at = None;
         self.save_settings();
+        self.cue(Cue::Start);
         self.notify(format!("New game vs bot {} - you play {}", level.label(), human.name()), false);
+    }
+
+    /// Endgame practice on a random endgame from the Lessons list (one that has a goal), at
+    /// random mirrored and/or with the colours swapped so the same few positions stay fresh.
+    fn start_practice(&mut self) {
+        let pool: Vec<Drill> = self
+            .library
+            .as_ref()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(|e| e.opening.as_ref().ok())
+                    .filter(|o| o.category == Category::Endgame)
+                    .filter_map(|o| Some(Drill { name: o.name.clone(), goal: o.goal?, start: o.start, human: o.side }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if pool.is_empty() {
+            self.notify("No endgames with a goal to practice", true);
+            return;
+        }
+        let mut rng = Rng::seeded();
+        // Don't serve the same endgame twice in a row when there is a choice.
+        let last = self.bot_game.as_ref().and_then(|b| b.drill.as_ref()).map(|d| d.name.clone());
+        let mut pick = rng.below(pool.len());
+        if pool.len() > 1 && last.as_deref() == Some(pool[pick].name.as_str()) {
+            pick = (pick + 1 + rng.below(pool.len() - 1)) % pool.len();
+        }
+        let mut drill = pool[pick].clone();
+        let (mirror, swap) = (rng.below(2) == 1, rng.below(2) == 1);
+        if let Some(p) = opening::transform(&drill.start, mirror, swap) {
+            drill.start = p;
+            if swap {
+                drill.human = drill.human.opposite();
+            }
+        }
+        self.begin_drill(drill);
+    }
+
+    /// Play `drill` from its start position against the strongest bot.
+    fn begin_drill(&mut self, drill: Drill) {
+        self.leave_match();
+        self.leave_lesson();
+        self.bot.get_or_insert_with(Bot::new).cancel();
+        let mut game = Game::from_position(drill.start);
+        game.set_tag("Event", &format!("Endgame practice: {}", drill.name));
+        let engine = format!("OpenChess bot ({})", Level::Max.label());
+        let (white, black) = if drill.human == Side::White { ("You", engine.as_str()) } else { (engine.as_str(), "You") };
+        game.set_tag("White", white);
+        game.set_tag("Black", black);
+        self.game = game;
+        self.reset_interaction();
+        self.history_key = None;
+        self.flipped = drill.human == Side::Black;
+        self.notify(format!("Practice: {} as {}", drill.goal.task(), drill.human.name()), false);
+        self.bot_game = Some(BotGame {
+            level: Level::Max,
+            human: drill.human,
+            show_eval: false,
+            requested_at: None,
+            announced: false,
+            drill: Some(drill),
+            book: None,
+            book_due_at: None,
+        });
+        self.show_openings = false;
+        self.show_bot_setup = false;
+        self.show_settings = false;
+        self.resign_armed_at = None;
+        self.cue(Cue::Start);
+    }
+
+    /// Play a lesson line against the bot: it plays the line's moves for its side until the
+    /// line ends or the player leaves it, then plays on at the chosen strength.
+    fn start_line_game(&mut self, opening: Opening, choice: Option<usize>) {
+        self.leave_match();
+        self.leave_lesson();
+        let choices = opening.line_choices();
+        if choices.is_empty() {
+            return;
+        }
+        let line = match choice {
+            Some(i) => i,
+            None => choices[Rng::seeded().below(choices.len())],
+        };
+        let level = self.settings.bot_level;
+        let human = opening.side;
+        self.bot.get_or_insert_with(Bot::new).cancel();
+        let mut game = Game::from_position(opening.start);
+        game.set_tag("Event", &format!("Play the line: {} ({})", opening.name, opening.lines[line].name));
+        let bot_name = format!("OpenChess bot ({})", level.label());
+        let (white, black) = if human == Side::White { ("You", bot_name.as_str()) } else { (bot_name.as_str(), "You") };
+        game.set_tag("White", white);
+        game.set_tag("Black", black);
+        self.game = game;
+        self.reset_interaction();
+        self.history_key = None;
+        self.flipped = human == Side::Black;
+        let book = Book { opening, choice, line, on_book: true };
+        self.notify(format!("{}: the bot follows the line", book.line_name()), false);
+        self.bot_game = Some(BotGame {
+            level,
+            human,
+            show_eval: self.settings.bot_show_eval,
+            requested_at: None,
+            announced: false,
+            drill: None,
+            book: Some(book),
+            book_due_at: None,
+        });
+        self.play_setup = None;
+        self.show_bot_setup = false;
+        self.show_openings = false;
+        self.show_settings = false;
+        self.resign_armed_at = None;
+        self.save_settings();
+        self.cue(Cue::Start);
+    }
+
+    /// The bot setup panel, set up for playing a lesson line.
+    fn open_play_setup(&mut self, opening: Opening, choice: Option<usize>) {
+        self.play_setup = Some((opening, choice));
+        self.open_bot_setup();
     }
 
     /// Back to free play, keeping the position on the board.
@@ -564,16 +921,51 @@ impl App {
     /// Ask the bot for a move when it is its turn, and play it once it arrives.
     fn update_bot(&mut self) {
         let (Some(bg), Some(bot)) = (&mut self.bot_game, &self.bot) else { return };
+        // Endgame practice uses the 50-move rule, so that a draw can be held and a win must be
+        // made in time.
+        if bg.drill.is_some() {
+            self.game.apply_fifty_move_rule();
+        }
         if let Some(o) = self.game.outcome() {
             if !bg.announced {
                 bg.announced = true;
-                let text = match o {
-                    Outcome::Checkmate { winner } | Outcome::Resignation { winner } if winner == bg.human => "You won!",
-                    Outcome::Checkmate { .. } | Outcome::Resignation { .. } => "The bot won",
-                    _ => "Draw",
+                let text = match (&bg.drill, o) {
+                    (Some(d), o) if d.reached(o) => "Goal reached - well played!",
+                    (Some(_), _) => "Goal missed - try again",
+                    (None, Outcome::Checkmate { winner } | Outcome::Resignation { winner }) if winner == bg.human => "You won!",
+                    (None, Outcome::Checkmate { .. } | Outcome::Resignation { .. }) => "The bot won",
+                    (None, _) => "Draw",
                 };
                 self.notify(text, false);
             }
+            return;
+        }
+        // Play the line: the bot plays the line's moves while the game follows it.
+        let mut book_note = None;
+        if let Some(book) = bg.book.as_mut().filter(|b| b.on_book) {
+            let line = book.moves();
+            let played = self.game.moves();
+            let on_line = played.len() <= line.len() && played.iter().zip(&line).all(|(a, b)| a == b);
+            if !on_line {
+                book.on_book = false;
+                book_note = Some("You left the line - the bot plays on its own now");
+            } else if played.len() == line.len() {
+                book.on_book = false;
+                book_note = Some("End of the line - from here it's a real game");
+            } else if self.game.position().side_to_move != bg.human {
+                let due = *bg.book_due_at.get_or_insert(get_time() + BOOK_MOVE_DELAY);
+                if get_time() >= due {
+                    bg.book_due_at = None;
+                    let m = line[played.len()];
+                    if let Err(e) = self.game.play(m) {
+                        self.notify(format!("Bot: {e}"), true);
+                    }
+                }
+                return;
+            }
+        }
+        if let Some(note) = book_note {
+            self.notify(note, false);
             return;
         }
         if self.game.position().side_to_move == bg.human {
@@ -611,6 +1003,187 @@ impl App {
         self.notify("Move taken back", false);
     }
 
+    /// ECO code and name of the opening on the board (as shown, so browsing updates it).
+    fn opening_label(&self) -> Option<(String, String)> {
+        let g = self.shown_game();
+        let ply = self.shown_ply().min(g.moves().len());
+        let key: LabelKey = (self.view_game, ply, g.moves().len(), *g.start_position(), ply.checked_sub(1).map(|i| g.moves()[i]));
+        if let Some((k, v)) = &*self.label_cache.borrow() {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let v = self.names.name(g.start_position(), &g.moves()[..ply]).map(|(e, n)| (e.to_string(), n.to_string()));
+        *self.label_cache.borrow_mut() = Some((key, v.clone()));
+        v
+    }
+
+    // ------------------------------------------------------------ sound, motion, celebration
+
+    /// Play a cue in the chosen sound design (if sound is on).
+    fn cue(&mut self, cue: Cue) {
+        if let (Some(design), Some(bank)) = (self.settings.sound, self.sounds.as_mut()) {
+            bank.play(design, cue, self.settings.sound_volume);
+        }
+    }
+
+    fn cue_later(&mut self, delay: f64, cue: Cue) {
+        self.queued.push((get_time() + delay, cue));
+    }
+
+    /// Confetti bursting up from the bottom corners of the board.
+    fn celebrate(&mut self, big: bool) {
+        let mut rng = Rng::seeded();
+        let colors = [ACCENT, rgb(247, 205, 70), rgb(236, 108, 92), rgb(92, 170, 230), rgb(246, 242, 236), rgb(186, 140, 230)];
+        let n = if big { 170 } else { 80 };
+        let now = get_time();
+        for i in 0..n {
+            let left = i % 2 == 0;
+            let mut r = || rng.unit() as f32;
+            let (x, dir) = if left { (BOARD_X + 10.0, 1.0) } else { (BOARD_X + 8.0 * SQUARE - 10.0, -1.0) };
+            self.confetti.push(Confetti {
+                x,
+                y: BOARD_Y + 8.0 * SQUARE - 10.0,
+                vx: dir * (120.0 + 420.0 * r()),
+                vy: -(620.0 + 520.0 * r()),
+                spin: (r() - 0.5) * 14.0,
+                angle: r() * 6.28,
+                size: 7.0 + 6.0 * r(),
+                color: colors[(r() * colors.len() as f32) as usize % colors.len()],
+                born: now + 0.12 * r() as f64,
+            });
+        }
+    }
+
+    /// Notice what changed since the last frame and give it sound and motion: moves slide and
+    /// click, games end with a chime, lessons celebrate.
+    fn update_feedback(&mut self) {
+        let now = get_time();
+        let due: Vec<Cue> = self.queued.iter().filter(|(t, _)| *t <= now).map(|&(_, c)| c).collect();
+        self.queued.retain(|(t, _)| *t > now);
+        for c in due {
+            self.cue(c);
+        }
+
+        // Confetti physics.
+        let dt = get_frame_time().min(0.05);
+        for c in &mut self.confetti {
+            if now < c.born {
+                continue;
+            }
+            c.vy += 1250.0 * dt;
+            c.vx *= 1.0 - 1.2 * dt;
+            c.vy *= 1.0 - 0.6 * dt;
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            c.angle += c.spin * dt;
+        }
+        self.confetti.retain(|c| now - c.born < 3.2 && c.y < DESIGN_H + 40.0);
+
+        let len = self.game.moves().len();
+        let start = *self.game.start_position();
+        let outcome = self.game.outcome();
+        let view = (self.view_game, self.shown_ply());
+        let lesson = self.lesson.as_ref().map(|ls| (ls.chapter, ls.phase));
+        let last = self.game.moves().last().copied();
+        let Some(seen) = self.seen.replace(Seen { start, len, last, outcome, view, lesson }) else { return };
+
+        let same_game = seen.start == start && len >= seen.len && (seen.len == 0 || self.game.moves().get(seen.len - 1).copied() == seen.last);
+        let mut delay = 0.0;
+        if same_game && len == seen.len + 1 {
+            let before = self.game.position_at(len - 1);
+            let m = self.game.moves()[len - 1];
+            let after = *self.game.position();
+            let cue = move_cue(&before, m, &after);
+            if self.is_live() && !self.dropped {
+                self.anim = Some(MoveAnim { before, after, mv: m, start: now });
+                delay = ANIM_SECS * 0.85;
+                self.cue_later(delay, cue);
+            } else {
+                self.cue(cue);
+            }
+        } else if seen.view.0 == view.0 && !self.is_live() || (seen.view != view && seen.len == len) {
+            // Browsing: stepping forward slides the move in, stepping back just clicks.
+            let game_len = self.shown_game().moves().len();
+            if view.1 == seen.view.1 + 1 && view.1 <= game_len {
+                let g = self.shown_game();
+                let before = g.position_at(view.1 - 1);
+                let m = g.moves()[view.1 - 1];
+                let after = g.position_at(view.1);
+                let cue = move_cue(&before, m, &after);
+                self.anim = Some(MoveAnim { before, after, mv: m, start: now });
+                self.cue_later(ANIM_SECS * 0.85, cue);
+            } else if view.1 + 1 == seen.view.1 {
+                self.cue(Cue::Move);
+            }
+        }
+        self.dropped = false;
+
+        // A game just ended.
+        if same_game && seen.outcome.is_none() {
+            if let Some(o) = outcome {
+                let ending = if self.lesson.is_some() {
+                    None
+                } else if let Some(bg) = &self.bot_game {
+                    let won = matches!(o, Outcome::Checkmate { winner } | Outcome::Resignation { winner } if winner == bg.human);
+                    match &bg.drill {
+                        Some(d) if d.reached(o) => Some((Cue::Win, true)),
+                        Some(_) => Some((Cue::Fail, false)),
+                        None if won => Some((Cue::Win, true)),
+                        None => Some((Cue::End, false)),
+                    }
+                } else {
+                    Some((Cue::End, false))
+                };
+                if let Some((cue, party)) = ending {
+                    self.cue_later(delay + 0.22, cue);
+                    if party {
+                        self.celebrate(false);
+                    }
+                }
+            }
+        }
+
+        // Lesson progress.
+        if let (Some(ls), Some((_, was))) = (&self.lesson, seen.lesson) {
+            if lesson.is_some_and(|(c, _)| Some(c) == seen.lesson.map(|s| s.0)) {
+                if was != Phase::Done && ls.phase == Phase::Done {
+                    self.lesson_done_at = Some(now);
+                }
+                match (was, ls.phase) {
+                    (Phase::Playing, Phase::Done) if ls.is_last_chapter() => {
+                        self.cue_later(delay + 0.2, Cue::Complete);
+                        self.celebrate(true);
+                    }
+                    (Phase::Playing, Phase::Done) => self.cue_later(delay + 0.2, Cue::Chapter),
+                    (Phase::Briefing, Phase::Playing) => self.cue(Cue::Start),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn draw_confetti(&self, l: &Layout) {
+        let now = get_time();
+        for c in &self.confetti {
+            if now < c.born {
+                continue;
+            }
+            let age = (now - c.born) as f32;
+            let alpha = (1.0 - (age - 2.4).max(0.0) / 0.8).clamp(0.0, 1.0);
+            // A flat scrap turning over: its width swings with the angle.
+            let w = l.len(c.size) * (0.25 + 0.75 * c.angle.cos().abs());
+            let h = l.len(c.size * 0.55);
+            draw_rectangle_ex(
+                l.x(c.x),
+                l.y(c.y),
+                w,
+                h,
+                DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: c.angle * 0.6, color: Color { a: alpha, ..c.color } },
+            );
+        }
+    }
+
     /// The evaluation is hidden while a bot game that asked for it is still going, and in lessons.
     fn eval_hidden(&self) -> bool {
         (self.bot_game.as_ref().is_some_and(|b| !b.show_eval) && !self.game.is_over()) || self.lesson.is_some()
@@ -618,12 +1191,13 @@ impl App {
 
     // ------------------------------------------------------------ opening lessons
 
-    /// Show the openings list, re-reading the folder so edited files show up.
+    /// Show the Lessons list, re-reading the folder so edited files show up.
     fn open_openings(&mut self) {
         self.reload_openings();
         self.show_openings = true;
         self.show_settings = false;
         self.show_bot_setup = false;
+        self.lesson_page = None;
     }
 
     fn reload_openings(&mut self) {
@@ -635,15 +1209,34 @@ impl App {
         self.openings_detail = None;
     }
 
-    /// Start a lesson on the `index`th entry of the openings list (if it loaded).
-    fn start_lesson(&mut self, index: usize) {
-        let Some(Ok(o)) = self.library.as_ref().ok().and_then(|l| l.get(index)).map(|e| e.opening.clone()) else {
-            return;
-        };
+    /// Open the Lessons list on the page of the lesson called `name` (or the list itself).
+    fn open_lesson_page(&mut self, name: &str) {
+        self.open_openings();
+        let index = self.library.as_ref().ok().and_then(|entries| entries.iter().position(|e| e.opening.as_ref().is_ok_and(|o| o.name == name)));
+        if let Some(i) = index {
+            self.lessons_tab = self.library.as_ref().ok().map_or(Category::Opening, |e| e[i].category);
+            self.lesson_page = Some(i);
+            self.line_choice = None;
+        }
+    }
+
+    /// The opening of the `index`th entry of the Lessons list, if it loaded.
+    fn library_opening(&self, index: usize) -> Option<Opening> {
+        self.library.as_ref().ok()?.get(index)?.opening.as_ref().ok().cloned()
+    }
+
+    /// Start a lesson on the `index`th entry of the Lessons list (if it loaded).
+    fn start_lesson(&mut self, index: usize, plan: Plan) {
+        let Some(o) = self.library_opening(index) else { return };
+        self.start_lesson_on(o, plan);
+    }
+
+    fn start_lesson_on(&mut self, o: Opening, plan: Plan) {
         self.leave_bot_game();
         self.leave_match();
         self.flipped = o.side == Side::Black;
-        self.lesson = Some(Lesson::new(o));
+        self.lessons_tab = o.category;
+        self.lesson = Some(Lesson::new(o, plan));
         self.lesson_show_board();
         self.show_openings = false;
         self.show_settings = false;
@@ -654,7 +1247,7 @@ impl App {
     fn lesson_show_board(&mut self) {
         let Some(ls) = &self.lesson else { return };
         let mut game = Game::from_position(ls.opening.start);
-        game.set_tag("Event", &format!("Opening lesson: {}", ls.opening.name));
+        game.set_tag("Event", &format!("Lesson: {}", ls.opening.name));
         self.game = game;
         self.lesson_feedback = None;
         self.reset_interaction();
@@ -698,6 +1291,13 @@ impl App {
         }
     }
 
+    /// After learning: practise every line of the same lesson.
+    fn lesson_practice_all(&mut self) {
+        if let Some(o) = self.lesson.as_ref().map(|ls| ls.opening.clone()) {
+            self.start_lesson_on(o, Plan::Practice(None));
+        }
+    }
+
     /// Back to free play, keeping the position on the board.
     fn leave_lesson(&mut self) {
         self.lesson = None;
@@ -725,6 +1325,9 @@ impl App {
             Verdict::Wrong if mode == Mode::Guided => (format!("Not quite - play {expected}, shown by the green arrow."), true),
             Verdict::Wrong => ("That's not the book move. Try again.".to_string(), true),
         };
+        if feedback.1 {
+            self.cue(Cue::Illegal);
+        }
         self.lesson_feedback = (!feedback.0.is_empty()).then_some(feedback);
     }
 
@@ -829,6 +1432,7 @@ impl App {
             self.dragging = false;
             if let (Some(sel), Some(t)) = (self.selected, self.square_at(l, mouse)) {
                 if t != sel && self.can_move(sel, t) {
+                    self.dropped = true;
                     self.try_move(sel, t);
                 } else if t == sel && self.press_on_selected {
                     // Clicking a selected piece again deselects it.
@@ -848,9 +1452,14 @@ impl App {
             self.save_settings();
         }
         if is_key_pressed(KeyCode::Escape) {
-            self.show_settings = false;
-            self.show_bot_setup = false;
-            self.show_openings = false;
+            if self.show_openings && self.lesson_page.is_some() && !self.show_settings {
+                self.lesson_page = None;
+            } else {
+                self.show_settings = false;
+                self.show_bot_setup = false;
+                self.show_openings = false;
+                self.play_setup = None;
+            }
         }
         if self.lesson.is_some() && !self.show_settings && !self.show_bot_setup && !self.show_openings {
             if is_key_pressed(KeyCode::H) {
@@ -861,7 +1470,7 @@ impl App {
             }
         }
         if self.show_bot_setup {
-            if !self.settings.bot_match_mode {
+            if !self.settings.bot_match_mode || self.play_setup.is_some() {
                 let i = self.settings.bot_level.index();
                 if is_key_pressed(KeyCode::Left) && i > 0 {
                     self.settings.bot_level = Level::from_index(i - 1);
@@ -871,7 +1480,9 @@ impl App {
                 }
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
-                if self.settings.bot_match_mode {
+                if let Some((opening, choice)) = self.play_setup.clone() {
+                    self.start_line_game(opening, choice);
+                } else if self.settings.bot_match_mode {
                     self.start_match();
                 } else {
                     self.start_bot_game();
@@ -960,7 +1571,7 @@ impl App {
 
         // Frame
         let frame = l.rect(BOARD_X - 6.0, BOARD_Y - 6.0, 8.0 * SQUARE + 12.0, 8.0 * SQUARE + 12.0);
-        draw_rectangle(frame.x, frame.y, frame.w, frame.h, Color::new(0.11, 0.11, 0.13, 1.0));
+        rounded_rect(frame, l.len(8.0), FRAME);
 
         let theme = self.settings.theme();
         for s in 0..64u8 {
@@ -1009,10 +1620,19 @@ impl App {
             self.text(l, &((b'1' + rank) as char).to_string(), BOARD_X + 4.0, ry, coord_size, ink(left_sq));
         }
 
+        // A move sliding in: its pieces are drawn on their way, not on their squares.
+        let flights = match (&self.anim, self.anim.as_ref().and_then(|a| a.progress())) {
+            (Some(a), Some(t)) if a.after == *pos => a.flights().into_iter().map(|f| (f, t)).collect(),
+            _ => Vec::new(),
+        };
+
         // Pieces (the dragged one is drawn last, under the cursor).
         let dragged = if self.dragging { self.selected } else { None };
         for s in 0..64u8 {
             if let Some(p) = pos.piece_at(s) {
+                if flights.iter().any(|((_, _, to), _)| *to == s) {
+                    continue;
+                }
                 let r = self.square_rect(l, s);
                 if dragged == Some(s) {
                     self.draw_piece(p, r.center().x, r.center().y, r.w);
@@ -1021,6 +1641,12 @@ impl App {
                 }
                 self.draw_piece(p, r.center().x, r.center().y, r.w);
             }
+        }
+
+        for ((piece, from, to), t) in &flights {
+            let (a, b) = (self.square_rect(l, *from).center(), self.square_rect(l, *to).center());
+            let p = a + (b - a) * *t;
+            self.draw_piece(*piece, p.x, p.y, l.len(SQUARE));
         }
 
         // Legal move hints for the selected piece.
@@ -1126,20 +1752,101 @@ impl App {
         draw_triangle(tip, base + normal * head_w / 2.0, base - normal * head_w / 2.0, color);
     }
 
+    /// How far (0..1) the hover highlight of the widget at design point (x, y) has faded in.
+    /// Widgets ease in and out instead of snapping.
+    fn hover_amount(&self, x: f32, y: f32, hover: bool) -> f32 {
+        let key = ((x * 2.0) as i32, (y * 2.0) as i32);
+        let mut map = self.hover.borrow_mut();
+        let v = map.entry(key).or_insert(0.0);
+        let speed = (get_frame_time() * 16.0).min(1.0);
+        *v += (if hover { 1.0 } else { 0.0 } - *v) * speed;
+        *v
+    }
+
+    /// Centered label on a widget, nudged down while pressed.
+    fn button_label(&self, l: &Layout, r: Rect, label: &str, size: f32, color: Color, bold: bool, pressed: bool) {
+        let font = if bold { self.fonts.bold.as_ref().or(self.fonts.ui.as_ref()) } else { self.fonts.ui.as_ref() };
+        let fs = l.len(size).round() as u16;
+        let d = measure_text(label, font, fs, 1.0);
+        let label_w = d.width;
+        let mut text = label.to_string();
+        if label_w > r.w - l.len(10.0) {
+            text = self.fit(l, label, size, (r.w - l.len(12.0)) / l.s);
+        }
+        let tw = measure_text(&text, font, fs, 1.0).width;
+        let push = if pressed { l.len(1.0) } else { 0.0 };
+        draw_text_ex(
+            &text,
+            r.center().x - tw / 2.0,
+            r.center().y + d.offset_y / 2.0 - l.len(1.0) + push,
+            TextParams { font, font_size: fs, color, ..Default::default() },
+        );
+    }
+
+    /// A secondary button: the everyday kind.
     fn button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
         let r = l.rect(x, y, w, h);
-        let hover = r.contains(mouse_position().into());
-        draw_rectangle(r.x, r.y, r.w, r.h, if hover { BUTTON_HOVER } else { BUTTON });
-        let size = 19.0;
-        let tw = self.text_width(l, label, size);
-        let d = measure_text(label, self.fonts.ui.as_ref(), l.len(size) as u16, 1.0);
+        let hover = r.contains(mouse_position().into()) && self.pending_promotion.is_none();
+        let pressed = hover && is_mouse_button_down(MouseButton::Left);
+        let t = self.hover_amount(x, y, hover);
+        let fill = if pressed { mix(BUTTON, BG, 0.3) } else { mix(BUTTON, BUTTON_HOVER, t) };
+        rounded_rect(Rect { y: r.y + l.len(2.0), ..r }, l.len(8.0), Color { a: 0.35, ..BLACK });
+        rounded_rect(r, l.len(8.0), fill);
+        self.button_label(l, r, label, 18.0, TEXT, false, pressed);
+        hover && is_mouse_button_pressed(MouseButton::Left)
+    }
+
+    /// The main action of a screen: green, bold, with a darker lip like a real key.
+    fn primary_button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
+        let r = l.rect(x, y, w, h);
+        let hover = r.contains(mouse_position().into()) && self.pending_promotion.is_none();
+        let pressed = hover && is_mouse_button_down(MouseButton::Left);
+        let t = self.hover_amount(x, y, hover);
+        let lip = l.len(if pressed { 1.0 } else { 4.0 });
+        let top = Rect { y: r.y + l.len(4.0) - lip, h: r.h - l.len(4.0), ..r };
+        rounded_rect(Rect { y: r.y + l.len(4.0), h: r.h - l.len(4.0), ..r }, l.len(9.0), ACCENT_SHADE);
+        rounded_rect(top, l.len(9.0), mix(ACCENT, ACCENT_HOVER, t));
+        self.button_label(l, top, label, 19.0, WHITE, true, false);
+        hover && is_mouse_button_pressed(MouseButton::Left)
+    }
+
+    /// A quiet text button for small utilities (copy, back...): no fill until hovered.
+    fn quiet_button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
+        let r = l.rect(x, y, w, h);
+        let hover = r.contains(mouse_position().into()) && self.pending_promotion.is_none();
+        let pressed = hover && is_mouse_button_down(MouseButton::Left);
+        let t = self.hover_amount(x, y, hover);
+        if t > 0.01 {
+            rounded_rect(r, l.len(8.0), Color::new(1.0, 1.0, 1.0, 0.07 * t));
+        }
+        self.button_label(l, r, label, 16.0, mix(TEXT_DIM, TEXT, t), false, pressed);
+        hover && is_mouse_button_pressed(MouseButton::Left)
+    }
+
+    /// `text` shortened with "..." to fit `width` design units.
+    fn fit(&self, l: &Layout, text: &str, size: f32, width: f32) -> String {
+        if self.text_width(l, text, size) <= l.len(width) {
+            return text.to_string();
+        }
+        let mut chars: Vec<char> = text.chars().collect();
+        while !chars.is_empty() {
+            chars.pop();
+            let candidate: String = chars.iter().collect::<String>().trim_end().to_string() + "...";
+            if self.text_width(l, &candidate, size) <= l.len(width) {
+                return candidate;
+            }
+        }
+        String::new()
+    }
+
+    /// Text in the bold face (titles).
+    fn text_bold(&self, l: &Layout, text: &str, x: f32, y: f32, size: f32, color: Color) {
         draw_text_ex(
-            label,
-            r.center().x - tw / 2.0,
-            r.center().y + d.offset_y / 2.0 - l.len(1.0),
-            TextParams { font: self.fonts.ui.as_ref(), font_size: l.len(size).round() as u16, color: TEXT, ..Default::default() },
+            text,
+            l.x(x),
+            l.y(y),
+            TextParams { font: self.fonts.bold.as_ref().or(self.fonts.ui.as_ref()), font_size: l.len(size).round() as u16, color, ..Default::default() },
         );
-        hover && is_mouse_button_pressed(MouseButton::Left) && self.pending_promotion.is_none()
     }
 
     // ------------------------------------------------------------ evaluation
@@ -1200,10 +1907,10 @@ impl App {
             return;
         }
         let frame = l.rect(BAR_X - 3.0, BOARD_Y - 6.0, BAR_W + 6.0, 8.0 * SQUARE + 12.0);
-        draw_rectangle(frame.x, frame.y, frame.w, frame.h, Color::new(0.11, 0.11, 0.13, 1.0));
+        rounded_rect(frame, l.len(6.0), FRAME);
         let bar = l.rect(BAR_X, BOARD_Y, BAR_W, 8.0 * SQUARE);
-        let black_fill = Color::new(0.24, 0.24, 0.26, 1.0);
-        let white_fill = Color::new(0.95, 0.95, 0.93, 1.0);
+        let black_fill = rgb(64, 61, 57);
+        let white_fill = rgb(246, 243, 238);
         draw_rectangle(bar.x, bar.y, bar.w, bar.h, black_fill);
         // White's share grows from White's side of the board (bottom unless flipped).
         let white_h = bar.h * self.bar_shown.clamp(0.0, 1.0);
@@ -1211,7 +1918,7 @@ impl App {
         draw_rectangle(bar.x, white_y, bar.w, white_h, white_fill);
         // Midline marks equality.
         let mid = bar.y + bar.h / 2.0;
-        draw_line(bar.x, mid, bar.x + bar.w, mid, l.len(2.0), Color::new(0.85, 0.35, 0.3, 0.8));
+        draw_line(bar.x, mid, bar.x + bar.w, mid, l.len(2.0), Color { a: 0.8, ..ERROR });
 
         if let Some((label, white_side)) = self.bar_label() {
             let size = 13.0;
@@ -1220,7 +1927,7 @@ impl App {
             let x = bar.center().x - d.width / 2.0;
             let at_bottom = white_side != self.flipped;
             let y = if at_bottom { bar.y + bar.h - l.len(7.0) } else { bar.y + l.len(7.0) + d.offset_y };
-            let color = if white_side { Color::new(0.2, 0.2, 0.22, 1.0) } else { Color::new(0.9, 0.9, 0.9, 1.0) };
+            let color = if white_side { rgb(52, 49, 45) } else { rgb(232, 228, 222) };
             draw_text_ex(&label, x, y, TextParams { font: self.fonts.ui.as_ref(), font_size: fs, color, ..Default::default() });
         }
     }
@@ -1247,7 +1954,7 @@ impl App {
 
     fn draw_panel(&mut self, l: &Layout) {
         let p = l.rect(PANEL_X, BOARD_Y - 6.0, PANEL_W, 8.0 * SQUARE + 12.0);
-        draw_rectangle(p.x, p.y, p.w, p.h, PANEL_BG);
+        rounded_rect(p, l.len(12.0), PANEL_BG);
         if self.show_settings {
             self.draw_settings(l);
             return;
@@ -1290,15 +1997,32 @@ impl App {
         if outcome.is_none() {
             draw_circle(dot.center().x, dot.center().y, dot.w / 2.0, turn_color);
             draw_circle_lines(dot.center().x, dot.center().y, dot.w / 2.0, l.len(1.5), TEXT_DIM);
-            self.text(l, &status, x + 26.0, 89.0, if self.is_live() { 24.0 } else { 22.0 }, status_color);
+            self.text_bold(l, &status, x + 26.0, 89.0, if self.is_live() { 23.0 } else { 21.0 }, status_color);
         } else {
-            self.text(l, &status, x, 89.0, 22.0, status_color);
+            self.text_bold(l, &status, x, 89.0, 21.0, status_color);
         }
 
         // Engine evaluation, plus who is playing in bot games.
         let shown_index = self.bot_match.as_ref().map(|m| self.view_game.unwrap_or(m.finished.len()));
         let (line1, line2) = if let (Some(m), Some(i)) = (&self.bot_match, shown_index) {
             (self.eval_lines().0, format!("Game {}/{}  \u{00B7}  {}", i + 1, m.games_total, m.score_line()))
+        } else if let Some(d) = self.bot_game.as_ref().and_then(|b| b.drill.as_ref()) {
+            let goal = match self.game.outcome() {
+                Some(o) if d.reached(o) => "Goal reached".to_string(),
+                Some(_) => "Goal missed".to_string(),
+                None => format!("Goal: {} as {}", d.goal.task(), d.human.name()),
+            };
+            (format!("Practice: {}", d.name), goal)
+        } else if let Some((bg, book)) = self.bot_game.as_ref().and_then(|b| b.book.as_ref().map(|k| (b, k))) {
+            let players = format!("You ({}) vs bot {}", bg.human.name(), bg.level.label());
+            let state = if book.on_book {
+                format!("Following: {}", book.line_name())
+            } else if self.eval_hidden() {
+                "Off the line  \u{00B7}  eval hidden until the end".to_string()
+            } else {
+                self.eval_lines().0
+            };
+            (players, state)
         } else if let Some(bg) = &self.bot_game {
             let players = format!("You ({}) vs bot {}", bg.human.name(), bg.level.label());
             let eval = if self.eval_hidden() { "Eval hidden until the game ends".to_string() } else { self.eval_lines().0 };
@@ -1317,17 +2041,30 @@ impl App {
             }
             _ => "Moves".to_string(),
         };
-        self.text(l, &header, x, 176.0, 16.0, TEXT_DIM);
-        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 157.0, 104.0, 25.0, true) {
+        // The opening being played, chess.com style.
+        match self.opening_label() {
+            Some((eco, name)) => {
+                self.text_bold(l, &eco, x, 174.0, 14.0, ACCENT);
+                let ew = self.text_width(l, &eco, 14.0) / l.s + 8.0;
+                let name = self.fit(l, &name, 14.0, inner_w - ew);
+                self.text(l, &name, x + ew, 174.0, 14.0, TEXT);
+            }
+            None if self.shown_ply() == 0 && *self.shown_game().start_position() == Position::default() => {
+                self.text(l, "Starting position", x, 174.0, 14.0, TEXT_DIM);
+            }
+            None => {}
+        }
+        self.text(l, &header, x, 200.0, 15.0, TEXT_DIM);
+        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 182.0, 104.0, 25.0, true) {
             self.go_live();
         }
 
         // Move list. Each cell is the index of a move; click one to view the position after it.
-        let list_top = 186.0;
-        let list_h = 274.0;
+        let list_top = 210.0;
+        let list_h = 252.0;
         let row_h = 26.0;
         let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
-        draw_rectangle(list.x, list.y, list.w, list.h, Color::new(0.17, 0.175, 0.2, 1.0));
+        rounded_rect(list, l.len(8.0), SURFACE);
 
         let shown = self.shown_game();
         let sans: Vec<String> = shown.san_moves().to_vec();
@@ -1391,7 +2128,7 @@ impl App {
                 };
                 let cell = l.rect(cx, y, cw, row_h);
                 if Some(k) == current {
-                    draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color::new(0.35, 0.75, 0.95, 0.18));
+                    draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color { a: 0.2, ..ACCENT });
                 } else if cell.contains(mouse_position().into()) {
                     draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color::new(1.0, 1.0, 1.0, 0.06));
                 }
@@ -1416,10 +2153,11 @@ impl App {
             draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
         }
 
-        // Buttons: four rows that depend on the mode.
+        // Buttons. The top row depends on the mode; under it the quiet utilities; at the bottom
+        // the main way on (green).
         let bw = (inner_w - 12.0) / 2.0;
-        let bh = 40.0;
-        let by = 476.0;
+        let bh = 42.0;
+        let by = 474.0;
         let x2 = x + bw + 12.0;
         let in_bot_game = self.bot_game.is_some();
         let match_over = self.bot_match.as_ref().map(|m| self.game.is_over() && m.finished.len() + 1 >= m.games_total);
@@ -1440,11 +2178,28 @@ impl App {
                 self.flipped = !self.flipped;
             }
         } else if self.game.is_over() {
-            if self.button(l, "Rematch", x, by, bw, bh) {
-                self.start_bot_game();
-            }
-            if self.button(l, "New bot game", x2, by, bw, bh) {
-                self.open_bot_setup();
+            let (drill, book) = self.bot_game.as_ref().map(|b| (b.drill.clone(), b.book.clone())).unwrap_or_default();
+            if let Some(d) = drill {
+                if self.primary_button(l, "Try again", x, by, bw, bh) {
+                    self.begin_drill(d);
+                }
+                if self.button(l, "Next endgame", x2, by, bw, bh) {
+                    self.start_practice();
+                }
+            } else if let Some(book) = book {
+                if self.primary_button(l, "Play again", x, by, bw, bh) {
+                    self.start_line_game(book.opening.clone(), book.choice);
+                }
+                if self.button(l, "Other lines", x2, by, bw, bh) {
+                    self.open_lesson_page(&book.opening.name);
+                }
+            } else {
+                if self.primary_button(l, "Rematch", x, by, bw, bh) {
+                    self.start_bot_game();
+                }
+                if self.button(l, "New bot game", x2, by, bw, bh) {
+                    self.open_bot_setup_fresh();
+                }
             }
         } else {
             if self.button(l, "Takeback", x, by, bw, bh) {
@@ -1462,50 +2217,55 @@ impl App {
                 }
             }
         }
-        if self.button(l, "Copy FEN", x, by + 52.0, bw, bh) {
+        let qh = 34.0;
+        let qy = by + bh + 8.0;
+        if self.quiet_button(l, "Copy FEN", x, qy, bw, qh) {
             clipboard_set(&self.shown_position().to_fen());
             self.notify("FEN copied to clipboard", false);
         }
-        if self.button(l, "Copy PGN", x2, by + 52.0, bw, bh) {
+        if self.quiet_button(l, "Copy PGN", x2, qy, bw, qh) {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
         if in_bot_game || match_over.is_some() {
-            if self.button(l, "Flip board (F)", x, by + 104.0, bw, bh) {
+            if self.quiet_button(l, "Flip board (F)", x, qy + qh, bw, qh) {
                 self.flipped = !self.flipped;
             }
-        } else if self.button(l, "Paste FEN/PGN", x, by + 104.0, bw, bh) {
+        } else if self.quiet_button(l, "Paste game", x, qy + qh, bw, qh) {
             self.paste();
         }
-        if self.button(l, "Settings", x2, by + 104.0, bw, bh) {
+        if self.quiet_button(l, "Settings", x2, qy + qh, bw, qh) {
             self.show_settings = true;
         }
+        let my = 638.0;
+        let mh = 48.0;
         match match_over {
             Some(false) => {
-                if self.button(l, "Stop match", x, by + 156.0, inner_w, bh) {
+                if self.button(l, "Stop match", x, my, inner_w, mh) {
                     self.leave_match();
                     self.notify("Match stopped - the position stays on the board", false);
                 }
             }
             Some(true) => {
-                if self.button(l, "New match", x, by + 156.0, bw, bh) {
-                    self.open_bot_setup();
+                if self.primary_button(l, "New match", x, my, bw, mh) {
+                    self.open_bot_setup_fresh();
                 }
-                if self.button(l, "Leave match", x2, by + 156.0, bw, bh) {
+                if self.button(l, "Leave match", x2, my, bw, mh) {
                     self.leave_match();
                 }
             }
             None if in_bot_game => {
-                if self.button(l, "Leave bot game", x, by + 156.0, inner_w, bh) {
+                let practice = self.bot_game.as_ref().is_some_and(|b| b.drill.is_some());
+                if self.button(l, if practice { "Leave practice" } else { "Leave game" }, x, my, inner_w, mh) {
                     self.leave_bot_game();
-                    self.notify("Left the bot game - the position stays on the board", false);
+                    self.notify("Left the game - the position stays on the board", false);
                 }
             }
             None => {
-                if self.button(l, "Play vs bot", x, by + 156.0, bw, bh) {
-                    self.open_bot_setup();
+                if self.primary_button(l, "Play vs bot", x, my, bw, mh) {
+                    self.open_bot_setup_fresh();
                 }
-                if self.button(l, "Learn openings", x2, by + 156.0, bw, bh) {
+                if self.primary_button(l, "Lessons", x2, my, bw, mh) {
                     self.open_openings();
                 }
             }
@@ -1531,17 +2291,18 @@ impl App {
         let row = l.rect(x - 8.0, y, w + 16.0, 30.0);
         let hover = enabled && row.contains(mouse_position().into());
         if hover {
-            draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.04));
+            rounded_rect(row, l.len(6.0), Color::new(1.0, 1.0, 1.0, 0.04));
         }
         self.text(l, label, x, y + 21.0, 16.0, if enabled { TEXT } else { TEXT_DIM });
         // Pill switch on the right.
         let sw = l.rect(x + w - 40.0, y + 5.0, 40.0, 20.0);
-        let track = if on && enabled { ACCENT } else { Color::new(0.36, 0.37, 0.42, 1.0) };
+        // The knob slides; the track fades to green.
+        let t = self.hover_amount(x + 1000.0, y, on && enabled);
+        let track = mix(TRACK, ACCENT, t);
         let rad = sw.h / 2.0;
-        draw_circle(sw.x + rad, sw.y + rad, rad, track);
-        draw_circle(sw.right() - rad, sw.y + rad, rad, track);
-        draw_rectangle(sw.x + rad, sw.y, sw.w - 2.0 * rad, sw.h, track);
-        let knob_x = if on { sw.right() - rad } else { sw.x + rad };
+        rounded_rect(sw, rad, track);
+        let knob_x = sw.x + rad + (sw.w - 2.0 * rad) * t;
+        draw_circle(knob_x, sw.y + rad + l.len(1.0), rad - l.len(2.5), Color { a: 0.25, ..BLACK });
         draw_circle(knob_x, sw.y + rad, rad - l.len(3.0), WHITE);
         enabled && self.clicked(row)
     }
@@ -1552,26 +2313,28 @@ impl App {
         let mouse: Vec2 = mouse_position().into();
         let mut changed = false;
 
-        self.text(l, "Settings", x, 89.0, 24.0, TEXT);
-        if self.button(l, "Done", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+        self.text_bold(l, "Settings", x, 89.0, 24.0, TEXT);
+        if self.primary_button(l, "Done", x + inner_w - 84.0, 64.0, 84.0, 38.0) {
             self.show_settings = false;
         }
 
-        // Piece sets: cards with a preview, 3 per row.
+        // Piece sets: cards with a preview, 4 per row.
         self.text(l, "Pieces", x, 128.0, 15.0, TEXT_DIM);
         let gap = 8.0;
-        let card_w = (inner_w - 2.0 * gap) / 3.0;
-        let card_h = 78.0;
+        let per_row = 4;
+        let card_w = (inner_w - (per_row - 1) as f32 * gap) / per_row as f32;
+        let card_h = 66.0;
         for (i, set) in PIECE_SETS.iter().enumerate() {
-            let cx = x + (i % 3) as f32 * (card_w + gap);
-            let cy = 138.0 + (i / 3) as f32 * (card_h + gap);
+            let cx = x + (i % per_row) as f32 * (card_w + gap);
+            let cy = 138.0 + (i / per_row) as f32 * (card_h + gap);
             let r = l.rect(cx, cy, card_w, card_h);
             let selected = self.settings.piece_set == i;
             let hover = r.contains(mouse);
             let theme = self.settings.theme();
-            draw_rectangle(r.x, r.y, r.w, r.h, if hover { BUTTON_HOVER } else { BUTTON });
+            let t = self.hover_amount(cx, cy, hover);
+            rounded_rect(r, l.len(8.0), if selected { mix(BUTTON, ACCENT, 0.18) } else { mix(BUTTON, BUTTON_HOVER, t) });
             // Two preview squares in the current board colors.
-            let sq_size = l.len(40.0);
+            let sq_size = l.len(29.0);
             let px = r.center().x - sq_size;
             let py = r.y + l.len(6.0);
             draw_rectangle(px, py, sq_size, sq_size, theme.light);
@@ -1587,7 +2350,7 @@ impl App {
                 TextParams { font: self.fonts.ui.as_ref(), font_size: l.len(13.0).round() as u16, color: name_color, ..Default::default() },
             );
             if selected {
-                draw_rectangle_lines(r.x, r.y, r.w, r.h, l.len(2.5), ACCENT);
+                rounded_outline(r, l.len(8.0), l.len(2.0), ACCENT);
             }
             if self.clicked(r) && !selected {
                 self.settings.piece_set = i;
@@ -1596,7 +2359,7 @@ impl App {
         }
 
         // Board colors: swatches with a 2x2 checker.
-        let board_y = 138.0 + 3.0 * (card_h + gap) + 14.0;
+        let board_y = 138.0 + PIECE_SETS.len().div_ceil(per_row) as f32 * (card_h + gap) + 14.0;
         self.text(l, "Board", x, board_y, 15.0, TEXT_DIM);
         let n = BOARD_THEMES.len() as f32;
         let sw_gap = 8.0;
@@ -1634,7 +2397,7 @@ impl App {
         }
 
         // Display and engine options.
-        let mut y = board_y + 10.0 + sw + 46.0;
+        let mut y = board_y + 10.0 + sw + 44.0;
         self.text(l, "Options", x, y, 15.0, TEXT_DIM);
         y += 8.0;
         let options: [(&str, fn(&mut Settings) -> &mut bool); 4] = [
@@ -1660,6 +2423,40 @@ impl App {
             changed = true;
         }
 
+        // Sound: a design (or off), previewed when picked, and the volume.
+        y += 58.0;
+        self.text(l, "Sound", x, y, 15.0, TEXT_DIM);
+        if let Some(d) = self.settings.sound {
+            let blurb = sound::DESIGNS[d].blurb;
+            let bw = self.text_width(l, blurb, 13.0) / l.s;
+            self.text(l, blurb, x + inner_w - bw, y, 13.0, TEXT_DIM);
+        }
+        let names: Vec<(Option<usize>, &str)> =
+            std::iter::once((None, "Off")).chain(sound::DESIGNS.iter().enumerate().map(|(i, d)| (Some(i), d.name))).collect();
+        let cw = (inner_w - (names.len() - 1) as f32 * gap) / names.len() as f32;
+        for (k, (choice, name)) in names.into_iter().enumerate() {
+            if self.choice_button(l, name, x + k as f32 * (cw + gap), y + 10.0, cw, 32.0, self.settings.sound == choice) && self.settings.sound != choice {
+                self.settings.sound = choice;
+                changed = true;
+                // Preview: a move, a capture, a check.
+                let now = get_time();
+                self.queued.extend([(now, Cue::Move), (now + 0.28, Cue::Capture), (now + 0.62, Cue::Check)]);
+            }
+        }
+        if self.settings.sound.is_some() {
+            let vy = y + 62.0;
+            self.text(l, "Volume", x, vy + 5.0, 14.0, TEXT_DIM);
+            let before = self.settings.sound_volume;
+            let after = self.volume_slider(l, x + 64.0, vy, inner_w - 64.0, before);
+            if after != before {
+                self.settings.sound_volume = after;
+            }
+            if self.slider_drag == Some(9) && is_mouse_button_released(MouseButton::Left) {
+                self.cue(Cue::Move);
+                changed = true;
+            }
+        }
+
         if changed {
             self.save_settings();
         }
@@ -1668,28 +2465,18 @@ impl App {
 
     // ------------------------------------------------------------ bot setup
 
-    /// A button that can be shown as selected (accent outline and text).
+    /// A button that can be shown as selected (green outline and tint).
     fn choice_button(&self, l: &Layout, label: &str, x: f32, y: f32, w: f32, h: f32, selected: bool) -> bool {
         let r = l.rect(x, y, w, h);
-        let hover = r.contains(mouse_position().into());
-        draw_rectangle(r.x, r.y, r.w, r.h, if hover { BUTTON_HOVER } else { BUTTON });
+        let hover = r.contains(mouse_position().into()) && self.pending_promotion.is_none();
+        let pressed = hover && is_mouse_button_down(MouseButton::Left);
+        let t = self.hover_amount(x, y, hover);
+        let base = if selected { mix(BUTTON, ACCENT, 0.22) } else { mix(BUTTON, BUTTON_HOVER, t) };
+        rounded_rect(r, l.len(8.0), if pressed { mix(base, BG, 0.3) } else { base });
         if selected {
-            draw_rectangle_lines(r.x, r.y, r.w, r.h, l.len(2.5), ACCENT);
+            rounded_outline(r, l.len(8.0), l.len(2.0), ACCENT);
         }
-        let size = 16.0;
-        let tw = self.text_width(l, label, size);
-        let d = measure_text(label, self.fonts.ui.as_ref(), l.len(size) as u16, 1.0);
-        draw_text_ex(
-            label,
-            r.center().x - tw / 2.0,
-            r.center().y + d.offset_y / 2.0 - l.len(1.0),
-            TextParams {
-                font: self.fonts.ui.as_ref(),
-                font_size: l.len(size).round() as u16,
-                color: if selected { ACCENT } else { TEXT },
-                ..Default::default()
-            },
-        );
+        self.button_label(l, r, label, 16.0, if selected { WHITE } else { TEXT }, selected, pressed);
         self.clicked(r)
     }
 
@@ -1702,7 +2489,7 @@ impl App {
         let frac = level.index() as f32 / (stops - 1) as f32;
         let knob_x = track.x + track.w * frac;
         let cy = track.center().y;
-        draw_rectangle(track.x, track.y, track.w, track.h, Color::new(0.36, 0.37, 0.42, 1.0));
+        draw_rectangle(track.x, track.y, track.w, track.h, TRACK);
         draw_rectangle(track.x, track.y, knob_x - track.x, track.h, ACCENT);
         draw_circle(knob_x, cy, l.len(knob_r), WHITE);
         draw_circle_lines(knob_x, cy, l.len(knob_r), l.len(2.0), ACCENT);
@@ -1717,6 +2504,31 @@ impl App {
         }
         let t = ((mouse_position().0 - track.x) / track.w).clamp(0.0, 1.0);
         Level::from_index((t * (stops - 1) as f32).round() as usize)
+    }
+
+    /// A plain 0..1 slider (the sound volume).
+    fn volume_slider(&mut self, l: &Layout, x: f32, y: f32, w: f32, value: f32) -> f32 {
+        let knob_r = 8.0;
+        let track = l.rect(x + knob_r, y, w - 2.0 * knob_r, 5.0);
+        let knob_x = track.x + track.w * value;
+        let cy = track.center().y;
+        rounded_rect(track, track.h / 2.0, TRACK);
+        rounded_rect(Rect { w: knob_x - track.x, ..track }, track.h / 2.0, ACCENT);
+        draw_circle(knob_x, cy + l.len(1.0), l.len(knob_r), Color { a: 0.3, ..BLACK });
+        draw_circle(knob_x, cy, l.len(knob_r), WHITE);
+        if self.clicked(l.rect(x, y - 12.0, w, 30.0)) {
+            self.slider_drag = Some(9);
+        }
+        if self.slider_drag != Some(9) {
+            return value;
+        }
+        if !is_mouse_button_down(MouseButton::Left) {
+            // Released this frame: the caller still sees Some(9) once, then it clears.
+            if !is_mouse_button_released(MouseButton::Left) {
+                self.slider_drag = None;
+            }
+        }
+        (((mouse_position().0 - track.x) / track.w).clamp(0.0, 1.0) * 20.0).round() / 20.0
     }
 
     /// A grid of preset buttons; returns the one clicked.
@@ -1741,8 +2553,34 @@ impl App {
         let gap = 8.0;
         let match_mode = self.settings.bot_match_mode;
 
-        self.text(l, if match_mode { "Bot match" } else { "Play vs bot" }, x, 89.0, 24.0, TEXT);
-        if self.button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+        // Playing a lesson line: the line is fixed, only the strength is chosen.
+        if let Some((opening, choice)) = self.play_setup.clone() {
+            self.text_bold(l, "Play the line", x, 89.0, 24.0, TEXT);
+            if self.quiet_button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+                self.show_bot_setup = false;
+                self.play_setup = None;
+                self.save_settings();
+                return;
+            }
+            let line = match choice {
+                Some(i) => opening.lines[i].name.clone(),
+                None => "A random line each game".to_string(),
+            };
+            let name = self.fit(l, &opening.name, 17.0, inner_w);
+            self.text(l, &name, x, 124.0, 17.0, TEXT);
+            let line = self.fit(l, &line, 14.0, inner_w);
+            self.text(l, &line, x, 146.0, 14.0, ACCENT);
+            self.draw_play_setup(l, x, inner_w, Some(opening.side));
+            if self.primary_button(l, "Start game  (Enter)", x, 632.0, inner_w, 48.0) {
+                self.start_line_game(opening, choice);
+                return;
+            }
+            self.draw_message(l, x);
+            return;
+        }
+
+        self.text_bold(l, if match_mode { "Bot match" } else { "Play vs bot" }, x, 89.0, 24.0, TEXT);
+        if self.quiet_button(l, "Cancel", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
             self.show_bot_setup = false;
             self.save_settings();
             return;
@@ -1759,13 +2597,13 @@ impl App {
 
         if match_mode {
             self.draw_match_setup(l, x, inner_w);
-            if self.button(l, "Start match  (Enter)", x, 632.0, inner_w, 44.0) {
+            if self.primary_button(l, "Start match  (Enter)", x, 632.0, inner_w, 48.0) {
                 self.start_match();
                 return;
             }
         } else {
-            self.draw_play_setup(l, x, inner_w);
-            if self.button(l, "Start game  (Enter)", x, 632.0, inner_w, 44.0) {
+            self.draw_play_setup(l, x, inner_w, None);
+            if self.primary_button(l, "Start game  (Enter)", x, 632.0, inner_w, 48.0) {
                 self.start_bot_game();
                 return;
             }
@@ -1773,8 +2611,9 @@ impl App {
         self.draw_message(l, x);
     }
 
-    /// Setup for a game against the bot.
-    fn draw_play_setup(&mut self, l: &Layout, x: f32, inner_w: f32) {
+    /// Setup for a game against the bot. `fixed_side`: the player's side is already decided
+    /// (playing a lesson line).
+    fn draw_play_setup(&mut self, l: &Layout, x: f32, inner_w: f32, fixed_side: Option<Side>) {
         let gap = 8.0;
 
         // Rating, big, with a rough strength description.
@@ -1800,11 +2639,16 @@ impl App {
 
         // Side.
         self.text(l, "You play", x, 406.0, 15.0, TEXT_DIM);
-        let sw = (inner_w - 2.0 * gap) / 3.0;
-        for (i, choice) in SideChoice::ALL.into_iter().enumerate() {
-            let sx = x + i as f32 * (sw + gap);
-            if self.choice_button(l, choice.label(), sx, 416.0, sw, 40.0, self.settings.bot_side == choice) {
-                self.settings.bot_side = choice;
+        if let Some(side) = fixed_side {
+            let note = format!("{}, as in the lesson. The bot plays the line's moves until it ends or you leave it.", side.name());
+            self.paragraph(l, &note, x, 432.0, inner_w, 15.0, TEXT, 2);
+        } else {
+            let sw = (inner_w - 2.0 * gap) / 3.0;
+            for (i, choice) in SideChoice::ALL.into_iter().enumerate() {
+                let sx = x + i as f32 * (sw + gap);
+                if self.choice_button(l, choice.label(), sx, 416.0, sw, 40.0, self.settings.bot_side == choice) {
+                    self.settings.bot_side = choice;
+                }
             }
         }
 
@@ -1928,23 +2772,143 @@ impl App {
         y + lines.len() as f32 * line_h
     }
 
-    /// The openings list: pick an opening to learn.
+    /// A lesson's page in the Lessons list: what it teaches, its lines, and Learn / Practice /
+    /// Play. Learn always covers every line; Practice and Play use the line picked here.
+    fn draw_lesson_page(&mut self, l: &Layout, index: usize) {
+        let x = PANEL_X + 20.0;
+        let inner_w = PANEL_W - 40.0;
+        let Some(o) = self.library_opening(index) else {
+            self.lesson_page = None;
+            return;
+        };
+        if self.quiet_button(l, "\u{2039}  All lessons", x - 8.0, 64.0, 132.0, 34.0) {
+            self.lesson_page = None;
+            return;
+        }
+
+        // What it is.
+        let title = self.fit(l, &o.name, 26.0, inner_w);
+        self.text_bold(l, &title, x, 136.0, 26.0, TEXT);
+        let mut y = 136.0 + 26.0 * 1.38;
+        let choices = o.line_choices();
+        let lines = if choices.len() == 1 { "1 line".to_string() } else { format!("{} lines", choices.len()) };
+        let facts = format!("{}  \u{00B7}  Play as {}  \u{00B7}  {lines}", o.category.title().trim_end_matches('s'), o.side.name());
+        self.text(l, &facts, x, y + 2.0, 14.0, ACCENT);
+        y += 26.0;
+        if !o.intro.is_empty() {
+            y = self.paragraph(l, &o.intro, x, y, inner_w, 15.0, TEXT_DIM, 4) + 6.0;
+        }
+
+        // The line picker (only when there is a choice).
+        if self.line_choice.is_some_and(|c| !choices.contains(&c)) {
+            self.line_choice = None;
+        }
+        if choices.len() > 1 {
+            self.text(l, "Lines to practice", x, y + 14.0, 15.0, TEXT);
+            let top = y + 24.0;
+            let rows: Vec<Option<usize>> = std::iter::once(None).chain(choices.iter().map(|&c| Some(c))).collect();
+            let row_h = ((556.0 - top) / rows.len() as f32).clamp(24.0, 34.0);
+            let mouse: Vec2 = mouse_position().into();
+            for (k, &row) in rows.iter().enumerate() {
+                let ry = top + k as f32 * row_h;
+                if ry + row_h > 570.0 {
+                    break;
+                }
+                let r = l.rect(x - 8.0, ry, inner_w + 16.0, row_h - 2.0);
+                let selected = self.line_choice == row;
+                let hover = r.contains(mouse);
+                if selected {
+                    rounded_rect(r, l.len(6.0), Color { a: 0.16, ..ACCENT });
+                } else if hover {
+                    rounded_rect(r, l.len(6.0), Color::new(1.0, 1.0, 1.0, 0.05));
+                }
+                // Radio dot.
+                let (cx, cy) = (l.x(x + 4.0), r.center().y);
+                draw_circle_lines(cx, cy, l.len(7.0), l.len(1.6), if selected { ACCENT } else { TEXT_DIM });
+                if selected {
+                    draw_circle(cx, cy, l.len(3.8), ACCENT);
+                }
+                let (name, detail) = match row {
+                    None => ("All lines".to_string(), "one after another".to_string()),
+                    Some(c) => {
+                        let plies = o.lines[c].steps.len();
+                        (o.lines[c].name.clone(), format!("{} moves", plies.div_ceil(2)))
+                    }
+                };
+                let base = r.center().y / l.s - l.oy / l.s + 5.0;
+                let dw = self.text_width(l, &detail, 13.0) / l.s;
+                let name = self.fit(l, &name, 15.0, inner_w - dw - 34.0);
+                self.text(l, &name, x + 20.0, base, 15.0, if selected { TEXT } else { TEXT_DIM });
+                self.text(l, &detail, x + inner_w - dw, base, 13.0, TEXT_DIM);
+                if self.clicked(r) {
+                    self.line_choice = row;
+                }
+            }
+        }
+
+        // What happens next.
+        let note = match (o.category, self.line_choice) {
+            (Category::Opening, None) if choices.len() > 1 => "Learn shows every line. Practice goes through them all; in Play the bot picks one.",
+            (Category::Opening, _) if choices.len() > 1 => "Learn shows every line. Practice and Play use the line you picked.",
+            (_, None) if choices.len() > 1 => "Learn shows every line. Practice goes through them all from memory.",
+            (_, _) if choices.len() > 1 => "Learn shows every line. Practice uses the line you picked.",
+            (Category::Opening, _) => "Learn it with arrows, practice it from memory, then play it against the bot.",
+            _ => "Learn it with arrows, then practice it from memory.",
+        };
+        self.paragraph(l, note, x, 588.0 - 4.0 - 15.0 * 1.38, inner_w, 13.0, TEXT_DIM, 2);
+
+        let bh = 44.0;
+        if self.primary_button(l, "Learn  (Enter)", x, 594.0, inner_w, bh) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+            self.start_lesson(index, Plan::Learn);
+            return;
+        }
+        let play = o.category == Category::Opening;
+        let bw = if play { (inner_w - 10.0) / 2.0 } else { inner_w };
+        if self.button(l, "Practice", x, 646.0, bw, bh) {
+            self.start_lesson(index, Plan::Practice(self.line_choice));
+            return;
+        }
+        if play && self.button(l, "Play vs bot", x + bw + 10.0, 646.0, bw, bh) {
+            self.open_play_setup(o, self.line_choice);
+            return;
+        }
+        self.draw_message(l, x);
+    }
+
+    /// The Lessons list: a tab per category; pick a lesson to open its page.
     fn draw_openings(&mut self, l: &Layout) {
         let x = PANEL_X + 20.0;
         let inner_w = PANEL_W - 40.0;
+        if let Some(i) = self.lesson_page {
+            self.draw_lesson_page(l, i);
+            return;
+        }
 
-        self.text(l, "Openings", x, 89.0, 24.0, TEXT);
-        if self.button(l, "Close", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
+        self.text_bold(l, "Lessons", x, 89.0, 24.0, TEXT);
+        if self.quiet_button(l, "Close", x + inner_w - 80.0, 66.0, 80.0, 32.0) {
             self.show_openings = false;
             return;
         }
-        self.text(l, "Choose an opening to learn", x, 120.0, 15.0, TEXT_DIM);
 
-        let list_top = 136.0;
-        let list_h = 420.0;
-        let row_h = 60.0;
+        // One tab per category.
+        let gap = 6.0;
+        let tab_w = (inner_w - 2.0 * gap) / 3.0;
+        for (k, c) in Category::ALL.into_iter().enumerate() {
+            if self.choice_button(l, c.title(), x + k as f32 * (tab_w + gap), 108.0, tab_w, 34.0, self.lessons_tab == c) {
+                if self.lessons_tab != c {
+                    self.lessons_tab = c;
+                    self.openings_scroll = 0;
+                    self.openings_detail = None;
+                }
+            }
+        }
+        let tab = self.lessons_tab;
+
+        let list_top = 152.0;
+        let list_h = 406.0;
+        let row_h = 58.0;
         let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
-        draw_rectangle(list.x, list.y, list.w, list.h, Color::new(0.17, 0.175, 0.2, 1.0));
+        draw_rectangle(list.x, list.y, list.w, list.h, SURFACE);
 
         let folder = self.library_dir.as_ref().map(|d| d.display().to_string());
         let mut clicked = None;
@@ -1956,14 +2920,25 @@ impl App {
             (Err(e), _) => {
                 self.paragraph(l, e, x, list_top + 28.0, inner_w, 16.0, ERROR, 8);
             }
-            (Ok(entries), Some(_)) if entries.is_empty() => {
-                self.text(l, "No openings yet", x, list_top + 30.0, 18.0, TEXT);
-                let text = "Add .opening files to the openings folder shown below and press Reload. openings/README.md explains the format.";
-                self.paragraph(l, text, x, list_top + 58.0, inner_w, 15.0, TEXT_DIM, 8);
+            (Ok(entries), Some(_)) if !entries.iter().any(|e| e.category == tab) => {
+                self.text(l, &format!("No {} yet", tab.title().to_lowercase()), x, list_top + 30.0, 18.0, TEXT);
+                let text = format!(
+                    "Add .opening files with \"category\": \"{}\" to the folder shown below and press Reload. openings/README.md explains the format.",
+                    tab.key()
+                );
+                self.paragraph(l, &text, x, list_top + 58.0, inner_w, 15.0, TEXT_DIM, 8);
             }
             (Ok(entries), Some(_)) => {
+                // Rows: `None` is the endgame practice row, `Some(i)` the i-th entry.
+                let practice = tab == Category::Endgame
+                    && entries.iter().any(|e| e.opening.as_ref().is_ok_and(|o| o.category == Category::Endgame && o.goal.is_some()));
+                let shown: Vec<Option<usize>> = practice
+                    .then_some(None)
+                    .into_iter()
+                    .chain((0..entries.len()).filter(|&i| entries[i].category == tab).map(Some))
+                    .collect();
                 let visible = (list_h / row_h).floor() as usize;
-                let max_scroll = entries.len().saturating_sub(visible);
+                let max_scroll = shown.len().saturating_sub(visible);
                 if list.contains(mouse_position().into()) {
                     let wheel = mouse_wheel().1;
                     if wheel > 0.0 {
@@ -1973,23 +2948,47 @@ impl App {
                     }
                 }
                 self.openings_scroll = self.openings_scroll.min(max_scroll);
-                for (i, e) in entries.iter().enumerate().skip(self.openings_scroll).take(visible) {
-                    let y = list_top + (i - self.openings_scroll) as f32 * row_h;
+                for (k, &row_index) in shown.iter().enumerate().skip(self.openings_scroll).take(visible) {
+                    let y = list_top + (k - self.openings_scroll) as f32 * row_h;
                     let row = l.rect(x - 8.0, y, inner_w + 16.0, row_h);
-                    if row.contains(mouse_position().into()) {
-                        draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.06));
-                    } else if i % 2 == 1 {
-                        draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.03));
+                    let hover = row.contains(mouse_position().into());
+                    let t = self.hover_amount(x - 8.0, y + 2000.0 + self.openings_scroll as f32 * 0.37, hover);
+                    let inset = Rect { x: row.x + l.len(4.0), y: row.y + l.len(3.0), w: row.w - l.len(8.0), h: row.h - l.len(6.0) };
+                    if row_index.is_none() {
+                        rounded_rect(inset, l.len(8.0), mix(Color { a: 0.14, ..ACCENT }, Color { a: 0.24, ..ACCENT }, t));
+                    } else if t > 0.01 {
+                        rounded_rect(inset, l.len(8.0), Color::new(1.0, 1.0, 1.0, 0.07 * t));
                     }
+                    // A chevron: rows open a page.
+                    let chevron_x = l.x(x + inner_w - 6.0) + l.len(3.0) * t;
+                    let cy = row.center().y;
+                    let arm = l.len(5.0);
+                    let ink = mix(TEXT_DIM, TEXT, t);
+                    draw_line(chevron_x - arm, cy - arm, chevron_x, cy, l.len(2.0), ink);
+                    draw_line(chevron_x - arm, cy + arm, chevron_x, cy, l.len(2.0), ink);
+                    let Some(i) = row_index else {
+                        self.text_bold(l, "Random endgame practice", x, y + 25.0, 17.0, ACCENT_HOVER);
+                        let detail = "Play a random endgame against the engine";
+                        self.paragraph(l, detail, x, y + 47.0, inner_w, 14.0, TEXT_DIM, 1);
+                        if self.clicked(row) {
+                            clicked = Some(None);
+                        }
+                        continue;
+                    };
+                    let e = &entries[i];
                     match &e.opening {
                         Ok(o) => {
                             let (title, detail) = (o.name.clone(), {
-                                let n = o.branch_count();
-                                let branches = if n == 1 { "1 branch".to_string() } else { format!("{n} branches") };
+                                let branches = match o.branch_count() {
+                                    0 => "1 line".to_string(),
+                                    1 => "1 branch".to_string(),
+                                    n => format!("{n} branches"),
+                                };
                                 format!("Play as {}  \u{00B7}  {branches}", o.side.name())
                             });
-                            self.paragraph(l, &title, x, y + 25.0, inner_w, 18.0, TEXT, 1);
-                            self.paragraph(l, &detail, x, y + 47.0, inner_w, 14.0, TEXT_DIM, 1);
+                            let title = self.fit(l, &title, 17.0, inner_w - 20.0);
+                            self.text_bold(l, &title, x, y + 25.0, 17.0, TEXT);
+                            self.paragraph(l, &detail, x, y + 46.0, inner_w - 20.0, 14.0, TEXT_DIM, 1);
                         }
                         Err(err) => {
                             self.paragraph(l, &e.file, x, y + 25.0, inner_w, 18.0, TEXT_DIM, 1);
@@ -1997,12 +2996,12 @@ impl App {
                         }
                     }
                     if self.clicked(row) {
-                        clicked = Some(i);
+                        clicked = Some(Some(i));
                     }
                 }
                 if max_scroll > 0 {
                     let track = l.rect(x + inner_w + 2.0, list_top + 4.0, 4.0, list_h - 8.0);
-                    let thumb_h = track.h * visible as f32 / entries.len() as f32;
+                    let thumb_h = track.h * visible as f32 / shown.len() as f32;
                     let thumb_y = track.y + (track.h - thumb_h) * (self.openings_scroll as f32 / max_scroll as f32);
                     draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
                 }
@@ -2025,19 +3024,24 @@ impl App {
             }
             (None, None) => {}
         }
-        if self.button(l, "Reload", x, 644.0, inner_w, 40.0) {
+        if self.quiet_button(l, "Reload", x, 648.0, inner_w, 36.0) {
             self.reload_openings();
             let n = self.library.as_ref().map_or(0, |v| v.len());
-            self.notify(format!("Found {n} opening file{}", if n == 1 { "" } else { "s" }), false);
+            self.notify(format!("Found {n} lesson file{}", if n == 1 { "" } else { "s" }), false);
         }
 
-        if let Some(i) = clicked {
-            let broken = self.library.as_ref().ok().and_then(|v| v.get(i)).is_some_and(|e| e.opening.is_err());
-            if broken {
-                self.openings_detail = Some(i);
-            } else {
-                self.start_lesson(i);
+        match clicked {
+            Some(None) => self.start_practice(),
+            Some(Some(i)) => {
+                let broken = self.library.as_ref().ok().and_then(|v| v.get(i)).is_some_and(|e| e.opening.is_err());
+                if broken {
+                    self.openings_detail = Some(i);
+                } else {
+                    self.lesson_page = Some(i);
+                    self.line_choice = None;
+                }
             }
+            None => {}
         }
         self.draw_message(l, x);
     }
@@ -2052,7 +3056,8 @@ impl App {
         let practice = chapter.mode == Mode::Practice;
 
         // Header: the opening, the chapter and progress through the lesson.
-        self.paragraph(l, &o.name, x, 89.0, inner_w, 24.0, TEXT, 1);
+        let title = self.fit(l, &o.name, 24.0, inner_w);
+        self.text_bold(l, &title, x, 89.0, 24.0, TEXT);
         let mode = if practice { "Practice" } else { "Learn" };
         self.paragraph(l, &format!("{}  \u{00B7}  {mode}", ls.chapter_title()), x, 116.0, inner_w, 15.0, ACCENT, 1);
         let n = ls.chapters.len() as f32;
@@ -2063,12 +3068,12 @@ impl App {
             let color = if done {
                 ACCENT
             } else if i == ls.chapter {
-                Color::new(0.35, 0.75, 0.95, 0.45)
+                Color { a: 0.45, ..ACCENT }
             } else {
-                Color::new(0.36, 0.37, 0.42, 1.0)
+                TRACK
             };
-            let r = l.rect(x + i as f32 * (seg + gap), 128.0, seg, 5.0);
-            draw_rectangle(r.x, r.y, r.w, r.h, color);
+            let r = l.rect(x + i as f32 * (seg + gap), 128.0, seg, 6.0);
+            rounded_rect(r, r.h / 2.0, color);
         }
 
         // The body depends on the phase. Text stops above the big button (briefing and end of a
@@ -2145,7 +3150,10 @@ impl App {
             Phase::Done => {
                 let last = ls.is_last_chapter();
                 let title = if last { "Lesson complete!" } else if practice { "Line complete" } else { "Well done" };
-                self.text(l, title, x, top + 6.0, 26.0, GOOD);
+                // The title pops in: a quick overshoot when the chapter ends.
+                let pop = self.lesson_done_at.map_or(1.0, |t| ((get_time() - t) / 0.35).min(1.0) as f32);
+                let scale = 1.0 + 0.18 * (1.0 - pop) * (pop * 9.0).sin().abs();
+                self.text_bold(l, title, x, top + 6.0, 26.0 * scale, GOOD);
                 let mut y = top + 40.0;
                 let summary = if !practice {
                     format!("You've seen the {}.", if chapter.line == 0 { "main line".to_string() } else { ls.line().name.clone() })
@@ -2169,8 +3177,10 @@ impl App {
                     };
                     self.paragraph(l, &text, x, y, inner_w, 15.0, TEXT_DIM, 2);
                     primary = Some(("Continue  (Enter)", 0));
+                } else if ls.plan == Plan::Learn {
+                    primary = Some((if ls.opening.line_choices().len() > 1 { "Practice all lines" } else { "Practice from memory" }, 2));
                 } else {
-                    primary = Some(("Restart lesson", 1));
+                    primary = Some(("Practice again", 1));
                 }
             }
         }
@@ -2192,9 +3202,10 @@ impl App {
         }
 
         if let Some((label, action)) = primary {
-            if self.button(l, label, x, 372.0, inner_w, 40.0) {
+            if self.primary_button(l, label, x, 368.0, inner_w, 46.0) {
                 match action {
                     0 => self.lesson_continue(),
+                    2 => self.lesson_practice_all(),
                     _ => self.lesson_restart(),
                 }
             }
@@ -2215,42 +3226,45 @@ impl App {
         if self.button(l, "Restart part", x2, by, bw, bh) {
             self.lesson_restart_chapter();
         }
-        if self.button(l, "Copy PGN", x, by + 52.0, bw, bh) {
+        if self.quiet_button(l, "Copy PGN", x, by + 50.0, bw, 34.0) {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        if self.button(l, "Settings", x2, by + 52.0, bw, bh) {
+        if self.quiet_button(l, "Settings", x2, by + 50.0, bw, 34.0) {
             self.show_settings = true;
         }
-        if self.button(l, "Other openings", x, by + 104.0, inner_w, bh) {
-            self.open_openings();
+        if self.button(l, "Learn \u{00B7} Practice \u{00B7} Play", x, by + 104.0, inner_w, bh) {
+            let name = self.lesson.as_ref().map(|ls| ls.opening.name.clone()).unwrap_or_default();
+            self.open_lesson_page(&name);
         }
-        if self.button(l, "Leave lesson", x, by + 156.0, inner_w, bh) {
+        if self.quiet_button(l, "Leave lesson", x, by + 160.0, inner_w, 36.0) {
             self.leave_lesson();
             self.notify("Left the lesson - the position stays on the board", false);
         }
         self.draw_message(l, x);
     }
 
-    fn draw_message(&self, l: &Layout, x: f32) {
-        // Transient message
-        if let Some(m) = &self.message {
-            let age = get_time() - m.shown_at;
-            if age < 4.0 {
-                let alpha = (1.0 - ((age - 3.0).max(0.0)) as f32).clamp(0.0, 1.0);
-                let color = if m.is_error { ERROR } else { TEXT_DIM };
-                let mut text = m.text.clone();
-                // Keep long errors inside the panel.
-                while text.len() > 4 && self.text_width(l, &text, 16.0) > l.len(PANEL_W - 30.0) {
-                    text.truncate(text.len() - 4);
-                    text.push_str("...");
-                    while !text.is_char_boundary(text.len()) {
-                        text.pop();
-                    }
-                }
-                self.text(l, &text, x, BOARD_Y + 8.0 * SQUARE + 40.0, 16.0, Color { a: alpha, ..color });
-            }
+    /// The transient message: a pill under the side panel that slides up and fades.
+    fn draw_message(&self, l: &Layout, _x: f32) {
+        let Some(m) = &self.message else { return };
+        let age = (get_time() - m.shown_at) as f32;
+        if age >= 4.0 {
+            return;
         }
+        let appear = (age / 0.18).min(1.0);
+        let alpha = appear.min(1.0 - ((age - 3.4).max(0.0) / 0.6));
+        let size = 15.0;
+        let text = self.fit(l, &m.text, size, PANEL_W - 58.0);
+        let tw = self.text_width(l, &text, size) / l.s;
+        let w = tw + 44.0;
+        let x = PANEL_X + (PANEL_W - w) / 2.0;
+        let y = BOARD_Y + 8.0 * SQUARE + 16.0 + 8.0 * (1.0 - appear);
+        let pill = l.rect(x, y, w, 32.0);
+        rounded_rect(Rect { y: pill.y + l.len(2.0), ..pill }, pill.h / 2.0, Color::new(0.0, 0.0, 0.0, 0.3 * alpha));
+        rounded_rect(pill, pill.h / 2.0, Color { a: alpha, ..BUTTON });
+        let dot = if m.is_error { ERROR } else { ACCENT };
+        draw_circle(l.x(x + 16.0), pill.center().y, l.len(4.5), Color { a: alpha, ..dot });
+        self.text(l, &text, x + 28.0, y + 21.0, size, Color { a: alpha, ..TEXT });
     }
 }
 
@@ -2269,6 +3283,12 @@ async fn main() {
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "C:\\Windows\\Fonts\\arial.ttf",
         ]),
+        bold: load_font(&[
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/Library/Fonts/Arial Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "C:\\Windows\\Fonts\\arialbd.ttf",
+        ]),
     };
     // Debug aid: CHESS_SETTINGS="pieces=merida;board=blue" overrides settings without saving them.
     let (settings, persist) = match std::env::var("CHESS_SETTINGS") {
@@ -2276,6 +3296,15 @@ async fn main() {
         Err(_) => (Settings::load(), true),
     };
     let mut app = App::new(fonts, PieceArt::new(glyph_font), settings, persist);
+    app.sounds = Some(SoundBank::load().await);
+    // Debug aid: CHESS_SOUND_DUMP=<folder> writes every sound as a WAV file and exits.
+    if let Ok(dir) = std::env::var("CHESS_SOUND_DUMP") {
+        match sound::dump(std::path::Path::new(&dir)) {
+            Ok(()) => println!("Wrote sounds to {dir}"),
+            Err(e) => eprintln!("Could not write sounds: {e}"),
+        }
+        return;
+    }
     app.show_settings = std::env::var("CHESS_SHOW_SETTINGS").is_ok();
     // Debug aids: CHESS_SHOW_BOT=1 opens the bot panel; CHESS_BOT=1 starts a bot game with the saved choices.
     if std::env::var("CHESS_SHOW_BOT").is_ok() {
@@ -2287,11 +3316,54 @@ async fn main() {
     if std::env::var("CHESS_MATCH").is_ok() {
         app.start_match();
     }
-    // Debug aids for lessons: CHESS_SHOW_OPENINGS=1 opens the openings list. CHESS_LESSON=<file
+    // Debug aids for lessons: CHESS_SHOW_OPENINGS=1 opens the Lessons list, and
+    // CHESS_LESSONS_TAB=opening|trap|endgame picks its tab. CHESS_LESSON=<file
     // or name> starts a lesson; CHESS_LESSON_CHAPTER=n skips to chapter n (from 0) and starts it;
     // CHESS_LESSON_MOVES=n then plays the line's next n moves; CHESS_LESSON_TRY=<move> tries a move.
     if std::env::var("CHESS_SHOW_OPENINGS").is_ok() {
         app.open_openings();
+    }
+    if let Some(tab) = std::env::var("CHESS_LESSONS_TAB").ok().and_then(|t| Category::from_key(&t)) {
+        app.lessons_tab = tab;
+    }
+    // CHESS_PLAY_LINE=<lesson file, stem or name>[:<line index>] opens "play the line" for it;
+    // CHESS_PLAY_START=1 also starts the game. CHESS_SCREENSHOT_AFTER lets the bot play.
+    if let Ok(want) = std::env::var("CHESS_PLAY_LINE") {
+        app.reload_openings();
+        let (want, line) = match want.rsplit_once(':') {
+            Some((w, n)) if n.parse::<usize>().is_ok() => (w.to_string(), n.parse().ok()),
+            _ => (want.clone(), None),
+        };
+        let found = app.library.as_ref().ok().and_then(|entries| {
+            entries.iter().find_map(|e| {
+                let o = e.opening.as_ref().ok()?;
+                (e.file == want || e.file.trim_end_matches(".opening") == want || o.name == want).then(|| o.clone())
+            })
+        });
+        match found {
+            Some(o) if std::env::var("CHESS_PLAY_START").is_ok() => app.start_line_game(o, line),
+            Some(o) => app.open_play_setup(o, line),
+            None => app.notify(format!("No lesson called {want}"), true),
+        }
+    }
+    // CHESS_PRACTICE=1 starts endgame practice on a random endgame; CHESS_PRACTICE=<file, stem
+    // or name> on that one, untransformed.
+    if let Ok(want) = std::env::var("CHESS_PRACTICE") {
+        app.reload_openings();
+        let chosen = app.library.as_ref().ok().and_then(|entries| {
+            entries.iter().find_map(|e| {
+                let o = e.opening.as_ref().ok()?;
+                let hit = e.file == want || e.file.trim_end_matches(".opening") == want || o.name == want;
+                if !hit {
+                    return None;
+                }
+                Some(Drill { name: o.name.clone(), goal: o.goal?, start: o.start, human: o.side })
+            })
+        });
+        match chosen {
+            Some(d) => app.begin_drill(d),
+            None => app.start_practice(),
+        }
     }
     if let Ok(want) = std::env::var("CHESS_LESSON") {
         app.reload_openings();
@@ -2300,9 +3372,20 @@ async fn main() {
                 e.file == want || e.file.trim_end_matches(".opening") == want || e.opening.as_ref().is_ok_and(|o| o.name == want)
             })
         });
+        // CHESS_LESSON_PLAN=learn (default), practice or practice:<line index>.
+        let plan = match std::env::var("CHESS_LESSON_PLAN").ok().as_deref() {
+            Some("practice") => Plan::Practice(None),
+            Some(p) if p.starts_with("practice:") => Plan::Practice(p[9..].parse().ok()),
+            _ => Plan::Learn,
+        };
         match index {
-            Some(i) => app.start_lesson(i),
-            None => app.notify(format!("No opening called {want}"), true),
+            Some(i) if std::env::var("CHESS_LESSON_PAGE").is_ok() => {
+                app.open_openings();
+                app.lesson_page = Some(i);
+                app.line_choice = std::env::var("CHESS_LESSON_LINE").ok().and_then(|v| v.parse().ok());
+            }
+            Some(i) => app.start_lesson(i, plan),
+            None => app.notify(format!("No lesson called {want}"), true),
         }
         let env_num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
         if let Some(chapter) = env_num("CHESS_LESSON_CHAPTER") {
@@ -2325,6 +3408,9 @@ async fn main() {
                 app.update_lesson();
             }
         }
+        // Let the feedback layer see the position first, so the tried move gets its sound,
+        // slide and (at the end of a lesson) celebration.
+        app.update_feedback();
         if let Some(m) = std::env::var("CHESS_LESSON_TRY").ok().and_then(|t| notation::parse_move(app.game.position(), &t).ok()) {
             app.lesson_move(m);
         }
@@ -2361,9 +3447,11 @@ async fn main() {
         app.update_match();
         app.update_lesson();
         app.update_analysis();
+        app.update_feedback();
         app.draw_eval_bar(&l);
         app.draw_board(&l);
         app.draw_panel(&l);
+        app.draw_confetti(&l);
         frame += 1;
         if let Some(path) = &screenshot {
             // Give the engine a moment so the bar shows a real evaluation.
@@ -2373,5 +3461,27 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn practice_goals() {
+        let drill = |goal, human| Drill { name: "x".into(), goal, start: Position::default(), human };
+        let win = drill(Goal::Win, Side::White);
+        assert!(win.reached(Outcome::Checkmate { winner: Side::White }));
+        assert!(win.reached(Outcome::Resignation { winner: Side::White }));
+        assert!(!win.reached(Outcome::Checkmate { winner: Side::Black }));
+        assert!(!win.reached(Outcome::Stalemate));
+        assert!(!win.reached(Outcome::FiftyMoveRule));
+        let draw = drill(Goal::Draw, Side::Black);
+        assert!(draw.reached(Outcome::Stalemate));
+        assert!(draw.reached(Outcome::FiftyMoveRule));
+        assert!(draw.reached(Outcome::Checkmate { winner: Side::Black }), "winning beats holding the draw");
+        assert!(!draw.reached(Outcome::Checkmate { winner: Side::White }));
+        assert!(!draw.reached(Outcome::Resignation { winner: Side::White }));
     }
 }

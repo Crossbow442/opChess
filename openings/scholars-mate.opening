@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "name": "Scholar's Mate",
+  "category": "trap",
+  "side": "white",
+  "intro": "The four-move checkmate every beginner meets. Learn it to spot it, and learn the defense so it never happens to you.",
+  "main": [
+    "e4",
+    "e5",
+    {
+      "move": "Bc4",
+      "say": "Aim at f7.",
+      "arrows": [
+        "c4f7"
+      ]
+    },
+    "Nc6",
+    {
+      "move": "Qh5",
+      "say": "The queen also aims at f7.",
+      "arrows": [
+        "h5f7"
+      ]
+    },
+    {
+      "move": "Nf6",
+      "say": "Black attacks the queen and misses the threat."
+    },
+    {
+      "move": "Qxf7#",
+      "say": "Checkmate on f7.",
+      "marks": [
+        "f7"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "name": "The defense: 3...g6",
+      "at": 5,
+      "intro": "Black blocks the queen with ...g6 and then attacks it. The early queen is just a target.",
+      "moves": [
+        {
+          "move": "g6",
+          "say": "Block the queen and attack it."
+        },
+        {
+          "move": "Qf3",
+          "say": "The queen aims at f7 again."
+        },
+        {
+          "move": "Nf6",
+          "say": "Block the f-file. f7 is safe."
+        },
+        {
+          "move": "Ne2",
+          "say": "White develops. Black will kick the queen with ...Nd4 or ...d5."
+        }
+      ]
+    }
+  ]
+}

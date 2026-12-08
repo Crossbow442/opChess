@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "name": "Noah's Ark Trap",
+  "category": "trap",
+  "side": "black",
+  "intro": "In the Ruy Lopez, White's bishop gets trapped on b3 by Black's queenside pawns. An old trap that still catches players.",
+  "main": [
+    "e4",
+    "e5",
+    "Nf3",
+    "Nc6",
+    "Bb5",
+    "a6",
+    "Ba4",
+    {
+      "move": "d6",
+      "say": "Hold e5."
+    },
+    {
+      "move": "d4",
+      "say": "White opens the center."
+    },
+    {
+      "move": "b5",
+      "say": "Chase the bishop."
+    },
+    {
+      "move": "Bb3",
+      "say": "It retreats."
+    },
+    {
+      "move": "Nxd4",
+      "say": "Trade on d4."
+    },
+    {
+      "move": "Nxd4",
+      "say": "White takes."
+    },
+    {
+      "move": "exd4",
+      "say": "Retake."
+    },
+    {
+      "move": "Qxd4",
+      "say": "White grabs the pawn. A mistake."
+    },
+    {
+      "move": "c5",
+      "say": "Kick the queen; c4 is next.",
+      "arrows": [
+        "c5c4"
+      ]
+    },
+    {
+      "move": "Qd5",
+      "say": "The queen attacks a8."
+    },
+    {
+      "move": "Be6",
+      "say": "Block and attack the queen."
+    },
+    {
+      "move": "Qc6+",
+      "say": "Check."
+    },
+    {
+      "move": "Bd7",
+      "say": "Block again."
+    },
+    {
+      "move": "Qd5",
+      "say": "The queen returns."
+    },
+    {
+      "move": "c4",
+      "say": "The bishop on b3 is trapped. Black wins it.",
+      "marks": [
+        "b3"
+      ]
+    }
+  ]
+}
