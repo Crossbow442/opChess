@@ -174,6 +174,116 @@ impl Layout {
     }
 }
 
+/// A scrolling list's position, in design units from the top of its content. It eases toward
+/// `target`, which the wheel, the trackpad and the scrollbar move.
+#[derive(Clone, Copy, Default)]
+struct Scroll {
+    pos: f32,
+    target: f32,
+    /// While the scrollbar thumb is dragged: where on the thumb it was grabbed (design units).
+    grab: Option<f32>,
+}
+
+impl Scroll {
+    /// Where the scrollbar takes clicks: a strip at the view's right edge (`right`), clear of
+    /// the rows' chevrons, reaching into the panel margin beyond it.
+    fn hit_area(l: &Layout, right: f32, track_y: f32, track_h: f32) -> Rect {
+        l.rect(right - 9.0, track_y, 17.0, track_h)
+    }
+
+    /// Read the wheel / trackpad (when the pointer is over `view`) and the scrollbar at the
+    /// view's right edge, then ease. `view` is in design units; `content` is the list's full
+    /// height. Returns whether the scrollbar took the mouse (so rows ignore that click).
+    fn update(&mut self, l: &Layout, view: (f32, f32, f32, f32), content: f32) -> bool {
+        let (vx, vy, vw, vh) = view;
+        let max = (content - vh).max(0.0);
+        let mouse: Vec2 = mouse_position().into();
+        let list = l.rect(vx, vy, vw, vh);
+        if list.contains(mouse) {
+            // Trackpads report how far the fingers moved (logical pixels); a mouse wheel ten
+            // pixels a notch. Either way, move by that much.
+            let dy = mouse_wheel().1;
+            if dy != 0.0 {
+                self.target -= dy / l.s;
+            }
+        }
+        let mut took_mouse = false;
+        if max > 0.0 {
+            let (track_y, track_h) = (vy + 4.0, vh - 8.0);
+            let thumb_h = Self::thumb_h(vh, content, track_h);
+            let thumb_y = track_y + (track_h - thumb_h) * (self.pos / max);
+            let hit = Self::hit_area(l, vx + vw, track_y, track_h);
+            let my = (mouse.y - l.oy) / l.s;
+            if is_mouse_button_pressed(MouseButton::Left) && hit.contains(mouse) {
+                // On the thumb: drag it from there. On the track: jump there, then drag.
+                self.grab = Some(if (thumb_y..thumb_y + thumb_h).contains(&my) { my - thumb_y } else { thumb_h / 2.0 });
+                took_mouse = true;
+            }
+            if let Some(grab) = self.grab {
+                if is_mouse_button_down(MouseButton::Left) {
+                    let frac = ((my - grab - track_y) / (track_h - thumb_h)).clamp(0.0, 1.0);
+                    self.target = frac * max;
+                    self.pos = self.target;
+                    took_mouse = true;
+                } else {
+                    self.grab = None;
+                }
+            }
+        } else {
+            self.grab = None;
+        }
+        self.target = self.target.clamp(0.0, max);
+        let ease = (get_frame_time() * 18.0).min(1.0);
+        self.pos += (self.target - self.pos) * ease;
+        if (self.target - self.pos).abs() < 0.25 {
+            self.pos = self.target;
+        }
+        self.pos = self.pos.clamp(0.0, max);
+        took_mouse
+    }
+
+    fn thumb_h(view_h: f32, content: f32, track_h: f32) -> f32 {
+        (track_h * view_h / content).clamp(28.0_f32.min(track_h), track_h)
+    }
+
+    /// Move the target just enough to show the band `top..bottom` of the content.
+    fn reveal(&mut self, top: f32, bottom: f32, view_h: f32) {
+        if top < self.target {
+            self.target = top;
+        } else if bottom > self.target + view_h {
+            self.target = bottom - view_h;
+        }
+    }
+
+    /// Draw the scrollbar thumb at the view's right edge (if the content overflows).
+    fn draw_bar(&self, l: &Layout, view: (f32, f32, f32, f32), content: f32) {
+        let (vx, vy, vw, vh) = view;
+        let max = (content - vh).max(0.0);
+        if max <= 0.0 {
+            return;
+        }
+        let (track_y, track_h) = (vy + 4.0, vh - 8.0);
+        let thumb_h = Self::thumb_h(vh, content, track_h);
+        let thumb_y = track_y + (track_h - thumb_h) * (self.pos / max);
+        let hit = Self::hit_area(l, vx + vw, track_y, track_h);
+        let active = self.grab.is_some() || hit.contains(mouse_position().into());
+        let w = if active { 6.0 } else { 4.0 };
+        let thumb = l.rect(vx + vw - 4.0 - w, thumb_y, w, thumb_h);
+        rounded_rect(thumb, l.len(w / 2.0), if active { TEXT } else { TEXT_DIM });
+    }
+}
+
+/// Clip drawing to a screen rect (logical pixels), or stop clipping with `None`.
+fn clip_to(r: Option<Rect>) {
+    let dpi = screen_dpi_scale();
+    let clip = r.map(|r| {
+        let (x0, y0) = ((r.x * dpi).floor(), (r.y * dpi).floor());
+        let (x1, y1) = (((r.x + r.w) * dpi).ceil(), ((r.y + r.h) * dpi).ceil());
+        (x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32)
+    });
+    unsafe { get_internal_gl() }.quad_gl.scissor(clip);
+}
+
 /// A game against the computer in progress (or just finished).
 struct BotGame {
     level: Level,
@@ -385,7 +495,7 @@ struct App {
     press_on_selected: bool,
     /// A promotion move waiting for the player to choose a piece.
     pending_promotion: Option<(Square, Square)>,
-    history_scroll: usize,
+    history_scroll: Scroll,
     /// (viewed game, viewed ply, move count) when the move list last scrolled; None forces a scroll.
     history_key: Option<(Option<usize>, usize, usize)>,
     message: Option<Message>,
@@ -419,7 +529,7 @@ struct App {
     /// The openings folder and what was found in it (re-read whenever the list opens).
     library_dir: Option<std::path::PathBuf>,
     library: Result<Vec<opening::Entry>, String>,
-    openings_scroll: usize,
+    openings_scroll: Scroll,
     /// The tab shown in the Lessons list.
     lessons_tab: Category,
     /// A broken opening file whose error is shown under the list.
@@ -466,7 +576,7 @@ impl App {
             dragging: false,
             press_on_selected: false,
             pending_promotion: None,
-            history_scroll: 0,
+            history_scroll: Scroll::default(),
             history_key: None,
             message: None,
             analyzer,
@@ -488,7 +598,7 @@ impl App {
             show_openings: false,
             library_dir: None,
             library: Ok(Vec::new()),
-            openings_scroll: 0,
+            openings_scroll: Scroll::default(),
             lessons_tab: Category::Opening,
             openings_detail: None,
             lesson_page: None,
@@ -1023,50 +1133,15 @@ impl App {
 
     // ------------------------------------------------------------ sound, motion, celebration
 
-    /// Play a cue in the chosen sound design (if sound is on).
+    /// Play a cue (if sound is on): your file for it from the sounds folder, or Felt.
     fn cue(&mut self, cue: Cue) {
         self.cue_on(cue, None);
     }
 
     /// Play a cue that lands on a square (moves sound like where the piece lands).
     fn cue_on(&mut self, cue: Cue, square: Option<Square>) {
-        if let (Some(design), Some(bank)) = (self.settings.sound, self.sounds.as_mut()) {
-            bank.play(design, cue, square, self.settings.sound_volume);
-        }
-    }
-
-    /// The sound switch's label: the current design, or "Sound off".
-    fn sound_label(&self) -> String {
-        match self.settings.sound {
-            Some(sound::CUSTOM) => "\u{266A} Custom".to_string(),
-            Some(d) => format!("\u{266A} {}", sound::DESIGNS[d.min(sound::DESIGNS.len() - 1)].name),
-            None => "Sound off".to_string(),
-        }
-    }
-
-    fn has_custom_sounds(&self) -> bool {
-        self.sounds.as_ref().is_some_and(|b| b.custom_count() > 0)
-    }
-
-    /// Next sound: Felt -> Custom (when you have files) -> off -> Felt, previewed and saved.
-    fn cycle_sound(&mut self) {
-        // Felt -> Custom (when you have files) -> off -> Felt.
-        let n = sound::DESIGNS.len();
-        let custom = self.has_custom_sounds();
-        self.settings.sound = match self.settings.sound {
-            Some(d) if d + 1 < n => Some(d + 1),
-            Some(d) if d + 1 == n && custom => Some(sound::CUSTOM),
-            Some(_) => None,
-            None => Some(0),
-        };
-        self.save_settings();
-        match self.settings.sound {
-            Some(d) => {
-                self.preview_sound();
-                let name = if d == sound::CUSTOM { "Custom" } else { sound::DESIGNS[d].name };
-                self.notify(format!("Sound: {name}  (S to switch)"), false);
-            }
-            None => self.notify("Sound off  (S to switch)", false),
+        if let (true, Some(bank)) = (self.settings.sound, self.sounds.as_mut()) {
+            bank.play(sound::CUSTOM, cue, square, self.settings.sound_volume);
         }
     }
 
@@ -1079,7 +1154,7 @@ impl App {
         if !readme.exists() {
             let names: Vec<String> = Cue::ALL.iter().map(|&c| format!("  {}", sound::file_names(c).join(" or "))).collect();
             let text = format!(
-                "Put your own sound files here and choose \"Custom\" in OpenChess's sound settings.\n\
+                "Put your own sound files here: OpenChess plays them instead of its built-in sounds.\n\
                  Name each file after the sound it replaces (any of .wav .mp3 .m4a .ogg .flac .aiff):\n\n{}\n\n\
                  Sounds you don't provide use the built-in Felt sounds. Files here stay on this computer.\n",
                 names.join("\n")
@@ -1533,9 +1608,6 @@ impl App {
     }
 
     fn handle_shortcuts(&mut self) {
-        if is_key_pressed(KeyCode::S) {
-            self.cycle_sound();
-        }
         if is_key_pressed(KeyCode::F) {
             self.flipped = !self.flipped;
         }
@@ -1932,6 +2004,16 @@ impl App {
         String::new()
     }
 
+    /// A bold title at `size`, made smaller (down to `min`) so the whole of it fits `width`;
+    /// only a title too long even at `min` is shortened with "...".
+    fn title_fit(&self, l: &Layout, text: &str, x: f32, y: f32, size: f32, min: f32, width: f32) {
+        let font = self.fonts.bold.as_ref().or(self.fonts.ui.as_ref());
+        let full = measure_text(text, font, l.len(size).round() as u16, 1.0).width;
+        let size = if full <= l.len(width) { size } else { (size * l.len(width) / full).floor().max(min) };
+        let text = if size > min { text.to_string() } else { self.fit(l, text, size * 1.06, width) };
+        self.text_bold(l, &text, x, y, size, TEXT);
+    }
+
     /// Text in the bold face (titles).
     fn text_bold(&self, l: &Layout, text: &str, x: f32, y: f32, size: f32, color: Color) {
         draw_text_ex(
@@ -2134,27 +2216,31 @@ impl App {
             }
             _ => "Moves".to_string(),
         };
-        // The opening being played, chess.com style.
+        // The opening being played, chess.com style. A long name takes a second line, and the
+        // move list moves down to make room (`below`).
+        let mut below = 0.0;
         match self.opening_label() {
             Some((eco, name)) => {
                 self.text_bold(l, &eco, x, 174.0, 14.0, ACCENT);
                 let ew = self.text_width(l, &eco, 14.0) / l.s + 8.0;
-                let name = self.fit(l, &name, 14.0, inner_w - ew);
-                self.text(l, &name, x + ew, 174.0, 14.0, TEXT);
+                let end = self.paragraph(l, &name, x + ew, 174.0, inner_w - ew, 14.0, TEXT, 2);
+                if end > 174.0 + 14.0 * 1.38 * 1.5 {
+                    below = 14.0 * 1.38;
+                }
             }
             None if self.shown_ply() == 0 && *self.shown_game().start_position() == Position::default() => {
                 self.text(l, "Starting position", x, 174.0, 14.0, TEXT_DIM);
             }
             None => {}
         }
-        self.text(l, &header, x, 200.0, 15.0, TEXT_DIM);
-        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 182.0, 104.0, 25.0, true) {
+        self.text(l, &header, x, 200.0 + below, 15.0, TEXT_DIM);
+        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 182.0 + below, 104.0, 25.0, true) {
             self.go_live();
         }
 
         // Move list. Each cell is the index of a move; click one to view the position after it.
-        let list_top = 210.0;
-        let list_h = 252.0;
+        let list_top = 210.0 + below;
+        let list_h = 252.0 - below;
         let row_h = 26.0;
         let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
         rounded_rect(list, l.len(8.0), SURFACE);
@@ -2178,34 +2264,29 @@ impl App {
             }
         }
 
-        let visible = (list_h / row_h).floor() as usize;
-        let max_scroll = rows.len().saturating_sub(visible);
+        let content = rows.len() as f32 * row_h;
+        let view = (x - 8.0, list_top, inner_w + 16.0, list_h);
         // Scroll to the shown move whenever it (or the game) changes.
         let key = (self.view_game, ply, total);
         if self.history_key != Some(key) {
             self.history_key = Some(key);
             match ply.checked_sub(1).map(row_of) {
-                _ if self.is_live() => self.history_scroll = max_scroll,
-                None => self.history_scroll = 0,
-                Some(row) if row < self.history_scroll => self.history_scroll = row,
-                Some(row) if row >= self.history_scroll + visible => self.history_scroll = row + 1 - visible,
-                Some(_) => {}
+                _ if self.is_live() => self.history_scroll.target = content,
+                None => self.history_scroll.target = 0.0,
+                Some(row) => self.history_scroll.reveal(row as f32 * row_h, (row + 1) as f32 * row_h, list_h),
             }
         }
-        if list.contains(mouse_position().into()) {
-            let wheel = mouse_wheel().1;
-            if wheel > 0.0 {
-                self.history_scroll = self.history_scroll.saturating_sub(1);
-            } else if wheel < 0.0 {
-                self.history_scroll += 1;
-            }
-        }
-        self.history_scroll = self.history_scroll.min(max_scroll);
+        let on_bar = self.history_scroll.update(l, view, content);
+        let offset = self.history_scroll.pos;
+        let over_list = list.contains(mouse_position().into()) && !on_bar;
 
         let current = ply.checked_sub(1);
         let mut clicked_move = None;
-        for (i, (n, w, b)) in rows.iter().enumerate().skip(self.history_scroll).take(visible) {
-            let y = list_top + (i - self.history_scroll) as f32 * row_h;
+        let first = (offset / row_h).floor() as usize;
+        let count = (list_h / row_h).ceil() as usize + 1;
+        clip_to(Some(list));
+        for (i, (n, w, b)) in rows.iter().enumerate().skip(first).take(count) {
+            let y = list_top + i as f32 * row_h - offset;
             if i % 2 == 1 {
                 let r = l.rect(x - 8.0, y, inner_w + 16.0, row_h);
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(1.0, 1.0, 1.0, 0.03));
@@ -2222,29 +2303,23 @@ impl App {
                 let cell = l.rect(cx, y, cw, row_h);
                 if Some(k) == current {
                     draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color { a: 0.2, ..ACCENT });
-                } else if cell.contains(mouse_position().into()) {
+                } else if over_list && cell.contains(mouse_position().into()) {
                     draw_rectangle(cell.x, cell.y + l.len(2.0), cell.w, cell.h - l.len(4.0), Color::new(1.0, 1.0, 1.0, 0.06));
                 }
                 self.text(l, &sans[k], cx + 8.0, base, 18.0, if Some(k) == current { ACCENT } else { TEXT });
-                if self.clicked(cell) {
+                if over_list && self.clicked(cell) {
                     clicked_move = Some(k);
                 }
             }
         }
+        clip_to(None);
         if let Some(k) = clicked_move {
             self.view_at(k + 1);
         }
         if rows.is_empty() {
             self.text(l, "No moves yet", x, list_top + 24.0, 17.0, TEXT_DIM);
         }
-        if max_scroll > 0 {
-            // Scrollbar
-            let track = l.rect(x + inner_w + 2.0, list_top + 4.0, 4.0, list_h - 8.0);
-            let frac = visible as f32 / rows.len() as f32;
-            let thumb_h = track.h * frac;
-            let thumb_y = track.y + (track.h - thumb_h) * (self.history_scroll as f32 / max_scroll as f32);
-            draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
-        }
+        self.history_scroll.draw_bar(l, view, content);
 
         // Buttons. The top row depends on the mode; under it the quiet utilities; at the bottom
         // the main way on (green).
@@ -2320,19 +2395,14 @@ impl App {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        // Second row in thirds: paste (or flip), the sound switch, settings.
-        let tw = (inner_w - 12.0) / 3.0;
         if in_bot_game || match_over.is_some() {
-            if self.quiet_button(l, "Flip (F)", x, qy + qh, tw, qh) {
+            if self.quiet_button(l, "Flip board (F)", x, qy + qh, bw, qh) {
                 self.flipped = !self.flipped;
             }
-        } else if self.quiet_button(l, "Paste", x, qy + qh, tw, qh) {
+        } else if self.quiet_button(l, "Paste game", x, qy + qh, bw, qh) {
             self.paste();
         }
-        if self.quiet_button(l, &self.sound_label(), x + tw + 6.0, qy + qh, tw, qh) {
-            self.cycle_sound();
-        }
-        if self.quiet_button(l, "Settings", x + 2.0 * (tw + 6.0), qy + qh, tw, qh) {
+        if self.quiet_button(l, "Settings", x2, qy + qh, bw, qh) {
             self.show_settings = true;
         }
         let my = 638.0;
@@ -2521,10 +2591,10 @@ impl App {
             changed = true;
         }
 
-        // Sound: the volume beside the heading, the designs, then your own files.
+        // Sound: the volume beside the heading, off / on, then the sounds folder.
         y += 58.0;
         self.text(l, "Sound", x, y, 15.0, TEXT_DIM);
-        if self.settings.sound.is_some() {
+        if self.settings.sound {
             let before = self.settings.sound_volume;
             let after = self.volume_slider(l, x + 110.0, y - 8.0, inner_w - 110.0, before);
             if after != before {
@@ -2535,31 +2605,26 @@ impl App {
                 changed = true;
             }
         }
-        let names: Vec<(Option<usize>, &str)> =
-            std::iter::once((None, "Off")).chain(sound::DESIGNS.iter().enumerate().map(|(i, d)| (Some(i), d.name))).collect();
-        let cw = (inner_w - (names.len() - 1) as f32 * gap) / names.len() as f32;
-        for (k, (choice, name)) in names.into_iter().enumerate() {
-            if self.choice_button(l, name, x + k as f32 * (cw + gap), y + 10.0, cw, 32.0, self.settings.sound == choice) && self.settings.sound != choice {
-                self.settings.sound = choice;
+        let cw = (inner_w - gap) / 2.0;
+        for (k, (on, name)) in [(false, "Off"), (true, "On")].into_iter().enumerate() {
+            if self.choice_button(l, name, x + k as f32 * (cw + gap), y + 10.0, cw, 32.0, self.settings.sound == on) && self.settings.sound != on {
+                self.settings.sound = on;
                 changed = true;
-                self.preview_sound();
+                if on {
+                    self.preview_sound();
+                }
             }
         }
-        // Your own files: pick them, or open the folder to add some.
+        // The sounds folder: your files play, Felt fills in for the rest.
         let count = self.sounds.as_ref().map_or(0, |b| b.custom_count());
         let row = y + 50.0;
         let fw = 128.0;
-        if count > 0 {
-            if self.choice_button(l, "Custom", x, row, inner_w - fw - gap, 32.0, self.settings.sound == Some(sound::CUSTOM))
-                && self.settings.sound != Some(sound::CUSTOM)
-            {
-                self.settings.sound = Some(sound::CUSTOM);
-                changed = true;
-                self.preview_sound();
-            }
-        } else {
-            self.text(l, "Use your own sound files", x, row + 21.0, 14.0, TEXT_DIM);
-        }
+        let what = match count {
+            0 => "Felt (built in)".to_string(),
+            n => format!("Your sounds ({n})"),
+        };
+        let what = self.fit(l, &what, 14.0, inner_w - fw - gap);
+        self.text(l, &what, x, row + 21.0, 14.0, TEXT_DIM);
         if self.quiet_button(l, "Open folder", x + inner_w - fw, row, fw, 32.0) {
             self.open_sounds_folder();
         }
@@ -2893,8 +2958,7 @@ impl App {
         }
 
         // What it is.
-        let title = self.fit(l, &o.name, 26.0, inner_w);
-        self.text_bold(l, &title, x, 136.0, 26.0, TEXT);
+        self.title_fit(l, &o.name, x, 136.0, 26.0, 18.0, inner_w);
         let mut y = 136.0 + 26.0 * 1.38;
         let choices = o.line_choices();
         let lines = if choices.len() == 1 { "1 line".to_string() } else { format!("{} lines", choices.len()) };
@@ -2934,18 +2998,13 @@ impl App {
                 if selected {
                     draw_circle(cx, cy, l.len(3.8), ACCENT);
                 }
-                let (name, detail) = match row {
-                    None => ("All lines".to_string(), "one after another".to_string()),
-                    Some(c) => {
-                        let plies = o.lines[c].steps.len();
-                        (o.lines[c].name.clone(), format!("{} moves", plies.div_ceil(2)))
-                    }
+                let name = match row {
+                    None => "All lines".to_string(),
+                    Some(c) => o.lines[c].name.clone(),
                 };
                 let base = r.center().y / l.s - l.oy / l.s + 5.0;
-                let dw = self.text_width(l, &detail, 13.0) / l.s;
-                let name = self.fit(l, &name, 15.0, inner_w - dw - 34.0);
+                let name = self.fit(l, &name, 15.0, inner_w - 24.0);
                 self.text(l, &name, x + 20.0, base, 15.0, if selected { TEXT } else { TEXT_DIM });
-                self.text(l, &detail, x + inner_w - dw, base, 13.0, TEXT_DIM);
                 if self.clicked(r) {
                     self.line_choice = row;
                 }
@@ -3003,7 +3062,7 @@ impl App {
             if self.choice_button(l, c.title(), x + k as f32 * (tab_w + gap), 108.0, tab_w, 34.0, self.lessons_tab == c) {
                 if self.lessons_tab != c {
                     self.lessons_tab = c;
-                    self.openings_scroll = 0;
+                    self.openings_scroll = Scroll::default();
                     self.openings_detail = None;
                 }
             }
@@ -3043,22 +3102,20 @@ impl App {
                     .into_iter()
                     .chain((0..entries.len()).filter(|&i| entries[i].category == tab).map(Some))
                     .collect();
-                let visible = (list_h / row_h).floor() as usize;
-                let max_scroll = shown.len().saturating_sub(visible);
-                if list.contains(mouse_position().into()) {
-                    let wheel = mouse_wheel().1;
-                    if wheel > 0.0 {
-                        self.openings_scroll = self.openings_scroll.saturating_sub(1);
-                    } else if wheel < 0.0 {
-                        self.openings_scroll += 1;
-                    }
-                }
-                self.openings_scroll = self.openings_scroll.min(max_scroll);
-                for (k, &row_index) in shown.iter().enumerate().skip(self.openings_scroll).take(visible) {
-                    let y = list_top + (k - self.openings_scroll) as f32 * row_h;
+                let content = shown.len() as f32 * row_h;
+                let view = (x - 8.0, list_top, inner_w + 16.0, list_h);
+                let on_bar = self.openings_scroll.update(l, view, content);
+                let offset = self.openings_scroll.pos;
+                let over_list = list.contains(mouse_position().into()) && !on_bar && self.openings_scroll.grab.is_none();
+                let first = (offset / row_h).floor() as usize;
+                let count = (list_h / row_h).ceil() as usize + 1;
+                clip_to(Some(list));
+                for (k, &row_index) in shown.iter().enumerate().skip(first).take(count) {
+                    let y = list_top + k as f32 * row_h - offset;
                     let row = l.rect(x - 8.0, y, inner_w + 16.0, row_h);
-                    let hover = row.contains(mouse_position().into());
-                    let t = self.hover_amount(x - 8.0, y + 2000.0 + self.openings_scroll as f32 * 0.37, hover);
+                    let hover = over_list && row.contains(mouse_position().into());
+                    // Keyed by the row, not its position, so the highlight stays put while scrolling.
+                    let t = self.hover_amount(x - 8.0, 2000.0 + k as f32, hover);
                     let inset = Rect { x: row.x + l.len(4.0), y: row.y + l.len(3.0), w: row.w - l.len(8.0), h: row.h - l.len(6.0) };
                     if row_index.is_none() {
                         rounded_rect(inset, l.len(8.0), mix(Color { a: 0.14, ..ACCENT }, Color { a: 0.24, ..ACCENT }, t));
@@ -3076,7 +3133,7 @@ impl App {
                         self.text_bold(l, "Random endgame practice", x, y + 25.0, 17.0, ACCENT_HOVER);
                         let detail = "Play a random endgame against the engine";
                         self.paragraph(l, detail, x, y + 47.0, inner_w, 14.0, TEXT_DIM, 1);
-                        if self.clicked(row) {
+                        if hover && self.clicked(row) {
                             clicked = Some(None);
                         }
                         continue;
@@ -3101,16 +3158,12 @@ impl App {
                             self.paragraph(l, err, x, y + 47.0, inner_w, 14.0, ERROR, 1);
                         }
                     }
-                    if self.clicked(row) {
+                    if hover && self.clicked(row) {
                         clicked = Some(Some(i));
                     }
                 }
-                if max_scroll > 0 {
-                    let track = l.rect(x + inner_w + 2.0, list_top + 4.0, 4.0, list_h - 8.0);
-                    let thumb_h = track.h * visible as f32 / shown.len() as f32;
-                    let thumb_y = track.y + (track.h - thumb_h) * (self.openings_scroll as f32 / max_scroll as f32);
-                    draw_rectangle(track.x, thumb_y, track.w, thumb_h, TEXT_DIM);
-                }
+                clip_to(None);
+                self.openings_scroll.draw_bar(l, view, content);
             }
         }
 
@@ -3162,8 +3215,7 @@ impl App {
         let practice = chapter.mode == Mode::Practice;
 
         // Header: the opening, the chapter and progress through the lesson.
-        let title = self.fit(l, &o.name, 24.0, inner_w);
-        self.text_bold(l, &title, x, 89.0, 24.0, TEXT);
+        self.title_fit(l, &o.name, x, 89.0, 24.0, 18.0, inner_w);
         let mode = if practice { "Practice" } else { "Learn" };
         self.paragraph(l, &format!("{}  \u{00B7}  {mode}", ls.chapter_title()), x, 116.0, inner_w, 15.0, ACCENT, 1);
         let n = ls.chapters.len() as f32;
@@ -3332,15 +3384,11 @@ impl App {
         if self.button(l, "Restart part", x2, by, bw, bh) {
             self.lesson_restart_chapter();
         }
-        let tw = (inner_w - 12.0) / 3.0;
-        if self.quiet_button(l, "Copy PGN", x, by + 50.0, tw, 34.0) {
+        if self.quiet_button(l, "Copy PGN", x, by + 50.0, bw, 34.0) {
             clipboard_set(&self.shown_game().to_pgn());
             self.notify("PGN copied to clipboard", false);
         }
-        if self.quiet_button(l, &self.sound_label(), x + tw + 6.0, by + 50.0, tw, 34.0) {
-            self.cycle_sound();
-        }
-        if self.quiet_button(l, "Settings", x + 2.0 * (tw + 6.0), by + 50.0, tw, 34.0) {
+        if self.quiet_button(l, "Settings", x2, by + 50.0, bw, 34.0) {
             self.show_settings = true;
         }
         if self.button(l, "Learn \u{00B7} Practice \u{00B7} Play", x, by + 104.0, inner_w, bh) {
@@ -3435,6 +3483,10 @@ async fn main() {
     }
     if let Some(tab) = std::env::var("CHESS_LESSONS_TAB").ok().and_then(|t| Category::from_key(&t)) {
         app.lessons_tab = tab;
+    }
+    // CHESS_LESSONS_SCROLL=<design units> scrolls the Lessons list that far (as if by the wheel).
+    if let Some(px) = std::env::var("CHESS_LESSONS_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+        app.openings_scroll.target = px;
     }
     // CHESS_PLAY_LINE=<lesson file, stem or name>[:<line index>] opens "play the line" for it;
     // CHESS_PLAY_START=1 also starts the game. CHESS_SCREENSHOT_AFTER lets the bot play.

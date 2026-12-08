@@ -81,14 +81,13 @@ impl Cue {
 }
 
 pub struct Design {
-    /// Saved in the settings file.
+    /// Names the files `CHESS_SOUND_DUMP` writes.
     pub id: &'static str,
-    pub name: &'static str,
 }
 
-/// The built-in sound set: felt-bottomed pieces on a wooden board, soft and muted. (Your own
-/// files are the other choice: see `CUSTOM`.)
-pub const DESIGNS: [Design; 1] = [Design { id: "felt", name: "Felt" }];
+/// The built-in sound set: felt-bottomed pieces on a wooden board, soft and muted. It plays
+/// for every cue that has no file in the sounds folder (see `CUSTOM`).
+pub const DESIGNS: [Design; 1] = [Design { id: "felt" }];
 
 // ---------------------------------------------------------------- synthesis
 
@@ -551,7 +550,8 @@ pub fn wav(samples: &[f32]) -> Vec<u8> {
 
 // ---------------------------------------------------------------- your own sound files
 
-/// The settings value meaning "your own sound files" (one past the built-in designs).
+/// The design meaning "the sounds folder, with Felt for any cue it has no file for" (one past
+/// the built-in designs). The app always plays this one.
 pub const CUSTOM: usize = DESIGNS.len();
 
 /// The folder your own sound files are read from: `$CHESS_SOUNDS`, or

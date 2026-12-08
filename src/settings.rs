@@ -8,7 +8,6 @@ use macroquad::prelude::Color;
 
 use crate::bot::{Level, SideChoice};
 use crate::pieces::PIECE_SETS;
-use crate::sound::{CUSTOM, DESIGNS};
 
 pub struct BoardTheme {
     pub name: &'static str,
@@ -51,9 +50,9 @@ pub struct Settings {
     pub match_a: Level,
     pub match_b: Level,
     pub match_games: usize,
-    /// The sound design (an index into `sound::DESIGNS`, or `sound::CUSTOM` for your own
-    /// files), or `None` for no sound.
-    pub sound: Option<usize>,
+    /// Sound effects on or off. The sounds are the files in the sounds folder, with Felt for
+    /// any cue that has none (`sound::custom_dir`).
+    pub sound: bool,
     /// 0..1
     pub sound_volume: f32,
 }
@@ -75,7 +74,7 @@ impl Default for Settings {
             match_a: Level::Rating(1200),
             match_b: Level::Rating(2000),
             match_games: 1,
-            sound: Some(0),
+            sound: true,
             sound_volume: 0.8,
         }
     }
@@ -129,14 +128,8 @@ impl Settings {
                 "bot_mode" => s.bot_match_mode = value == "match",
                 "match_a" => s.match_a = Level::parse(value).unwrap_or(s.match_a),
                 "match_b" => s.match_b = Level::parse(value).unwrap_or(s.match_b),
-                // "wood" and "glass" were built-in sets once; they now mean Felt.
-                "sound" => {
-                    s.sound = match value {
-                        "off" => None,
-                        "custom" => Some(CUSTOM),
-                        v => Some(DESIGNS.iter().position(|d| d.id == v).unwrap_or(0)),
-                    }
-                }
+                // Older versions saved a design here ("felt", "custom", "wood", "glass"): all mean on.
+                "sound" => s.sound = value != "off",
                 "sound_volume" => {
                     if let Ok(v) = value.parse::<f32>() {
                         s.sound_volume = v.clamp(0.0, 1.0);
@@ -170,11 +163,7 @@ impl Settings {
             self.match_a.key(),
             self.match_b.key(),
             self.match_games,
-            match self.sound {
-                None => "off",
-                Some(CUSTOM) => "custom",
-                Some(i) => DESIGNS[i.min(DESIGNS.len() - 1)].id,
-            },
+            if self.sound { "on" } else { "off" },
             self.sound_volume,
         )
     }
@@ -218,7 +207,7 @@ mod tests {
             match_a: Level::Rating(300),
             match_b: Level::Max,
             match_games: 10,
-            sound: Some(0),
+            sound: false,
             sound_volume: 0.5,
         };
         assert_eq!(Settings::parse(&s.serialize()), s);
@@ -232,10 +221,10 @@ mod tests {
         assert_eq!(s.piece_set, 0);
         assert_eq!(s.board_theme, 0);
         assert!(!s.show_eval_bar);
-        assert_eq!(Settings::parse("sound=off").sound, None);
-        assert_eq!(Settings::parse("sound=wood").sound, Some(0), "old sets become Felt");
-        let custom = Settings { sound: Some(CUSTOM), ..Settings::default() };
-        assert_eq!(Settings::parse(&custom.serialize()), custom);
+        assert!(!Settings::parse("sound=off").sound);
+        for old in ["felt", "custom", "wood", "glass"] {
+            assert!(Settings::parse(&format!("sound={old}")).sound, "old design {old} means on");
+        }
         assert_eq!(Settings::parse("sound=felt\nsound_volume=7").sound_volume, 1.0);
     }
 }

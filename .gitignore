@@ -1,2 +1,16 @@
 /target
 .DS_Store
+
+# Sound files: never commit recordings (e.g. Chess.com's sounds are not ours to redistribute).
+# Custom sounds belong in ~/Library/Application Support/OpenChess/sounds, outside the repo.
+*.mp3
+*.wav
+*.ogg
+*.m4a
+*.aac
+*.flac
+*.aiff
+*.aif
+*.caf
+*.webm
+sounds/
