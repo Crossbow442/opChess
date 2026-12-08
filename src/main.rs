@@ -45,6 +45,8 @@ const BG: Color = rgb(38, 36, 33);
 const PANEL_BG: Color = rgb(49, 46, 43);
 /// Inset surfaces inside the panel: lists, the move history.
 const SURFACE: Color = rgb(39, 37, 34);
+/// Height of the header row inside the game panel's two bubbles (best moves, moves).
+const BUBBLE_HEAD: f32 = 28.0;
 const FRAME: Color = rgb(28, 26, 24);
 const TEXT: Color = rgb(238, 235, 230);
 const TEXT_DIM: Color = rgb(163, 157, 149);
@@ -172,6 +174,24 @@ impl Layout {
     fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::new(self.x(x), self.y(y), self.len(w), self.len(h))
     }
+}
+
+/// A line of moves from `pos` as SAN with move numbers: "12. Nf3", "Nc6", "13. Bb5", or
+/// "12... Nc6" when it starts with Black's move. Stops at a move that is not legal.
+fn pv_tokens(pos: &Position, moves: &[Move]) -> Vec<String> {
+    let mut p = *pos;
+    let mut out = Vec::with_capacity(moves.len());
+    for (i, &m) in moves.iter().enumerate() {
+        let Some(next) = p.play_if_legal(m) else { break };
+        let san = notation::to_san(&p, m);
+        out.push(match p.side_to_move {
+            Side::White => format!("{}. {san}", p.fullmove_number),
+            Side::Black if i == 0 => format!("{}... {san}", p.fullmove_number),
+            Side::Black => san,
+        });
+        p = next;
+    }
+    out
 }
 
 /// A scrolling list's position, in design units from the top of its content. It eases toward
@@ -496,6 +516,9 @@ struct App {
     /// A promotion move waiting for the player to choose a piece.
     pending_promotion: Option<(Square, Square)>,
     history_scroll: Scroll,
+    /// The engine line under the pointer in the best-moves bubble: (position, its first move),
+    /// drawn as an arrow on the board. Set by the panel, so the board shows it a frame later.
+    engine_hover: Option<(Position, Move)>,
     /// (viewed game, viewed ply, move count) when the move list last scrolled; None forces a scroll.
     history_key: Option<(Option<usize>, usize, usize)>,
     message: Option<Message>,
@@ -577,6 +600,7 @@ impl App {
             press_on_selected: false,
             pending_promotion: None,
             history_scroll: Scroll::default(),
+            engine_hover: None,
             history_key: None,
             message: None,
             analyzer,
@@ -1830,6 +1854,9 @@ impl App {
         for &(from, to, color) in &notes.arrows {
             self.draw_arrow(l, from, to, color);
         }
+        if let Some((_, m)) = self.engine_hover.filter(|(p, _)| p == pos && !self.eval_hidden()) {
+            self.draw_arrow(l, m.from, m.to, Color { a: 0.8, ..ACCENT });
+        }
 
         if let (Some(s), Some(p)) = (dragged, dragged.and_then(|s| pos.piece_at(s))) {
             let _ = s;
@@ -2107,7 +2134,6 @@ impl App {
         }
     }
 
-    /// One-line engine summary for the side panel.
     /// Engine summary for the side panel: (evaluation line, engine line).
     fn eval_lines(&self) -> (String, String) {
         let name = self.analyzer.engine_name();
@@ -2117,19 +2143,94 @@ impl App {
         }
         match self.analyzer.latest().filter(|a| a.position == self.shown_position()) {
             None => ("Evaluating...".into(), format!("{name}{switch}")),
-            Some(a) => {
-                let mut eval = format!("Eval {}", a.score.label());
-                if let Some(m) = a.best {
-                    eval.push_str(&format!("    best {}", notation::to_san(&a.position, m)));
-                }
-                (eval, format!("{name}  \u{00B7}  depth {}{switch}", a.depth))
+            Some(a) => (format!("Eval {}", a.score.label()), format!("{name}  \u{00B7}  depth {}{switch}", a.depth)),
+        }
+    }
+
+    /// The best-moves bubble: the engine's top lines for the shown position, each an eval chip
+    /// and the line in SAN. Hovering a line shows its first move as an arrow on the board;
+    /// clicking it plays that move when it is your turn on the live board.
+    fn draw_engine_lines(&mut self, l: &Layout, x: f32, top: f32, w: f32, h: f32) {
+        let bubble = l.rect(x - 8.0, top, w + 16.0, h);
+        rounded_rect(bubble, l.len(8.0), SURFACE);
+        self.text(l, "Best moves", x, top + 19.0, 14.0, TEXT_DIM);
+        let rule = l.rect(x, top + BUBBLE_HEAD - 1.0, w, 1.0);
+        draw_rectangle(rule.x, rule.y, rule.w, rule.h, Color::new(1.0, 1.0, 1.0, 0.06));
+
+        let pos = self.shown_position();
+        let analysis = self.analyzer.latest().filter(|a| a.position == pos);
+        if let Some(a) = &analysis {
+            let depth = format!("depth {}", a.depth);
+            let dw = self.text_width(l, &depth, 13.0) / l.s;
+            self.text(l, &depth, x + w - dw, top + 19.0, 13.0, TEXT_DIM);
+        }
+        let body_top = top + BUBBLE_HEAD;
+        let empty = |app: &Self, msg: &str| app.text(l, msg, x, body_top + 22.0, 16.0, TEXT_DIM);
+        if self.shown_outcome().is_some() {
+            empty(self, "Game over");
+            return;
+        }
+        let Some(a) = analysis else {
+            empty(self, "Evaluating...");
+            return;
+        };
+        let lines: Vec<engine::PvLine> = a.distinct_lines().into_iter().cloned().collect();
+        if lines.is_empty() {
+            empty(self, "Evaluating...");
+            return;
+        }
+
+        let can_play = self.is_live() && self.human_to_move() && !self.game.is_over();
+        let row_h = ((h - BUBBLE_HEAD - 6.0) / engine::ANALYSIS_LINES as f32).min(34.0);
+        let mouse = mouse_position();
+        let mut play = None;
+        for (i, line) in lines.iter().enumerate() {
+            let y = body_top + i as f32 * row_h;
+            let row = l.rect(x - 8.0, y, w + 16.0, row_h);
+            let hover = row.contains(mouse.into()) && self.pending_promotion.is_none() && !self.dragging;
+            let amount = self.hover_amount(x - 8.0, y, hover);
+            if amount > 0.01 {
+                draw_rectangle(row.x, row.y, row.w, row.h, Color::new(1.0, 1.0, 1.0, 0.06 * amount));
             }
+            if hover {
+                self.engine_hover = Some((pos, line.moves[0]));
+                if can_play && self.clicked(row) {
+                    play = Some(line.moves[0]);
+                }
+            }
+
+            // Eval chip: light when White is better, dark when Black is.
+            let (chip_w, chip_h) = (54.0, 22.0);
+            let chip = l.rect(x, y + (row_h - chip_h) / 2.0, chip_w, chip_h);
+            let white = line.score.white_is_better();
+            rounded_rect(chip, l.len(5.0), if white { rgb(238, 235, 230) } else { rgb(28, 26, 24) });
+            let label = line.score.label();
+            let lw = self.text_width(l, &label, 13.0) / l.s;
+            let base = y + row_h / 2.0 + 5.0;
+            self.text_bold(l, &label, x + (chip_w - lw) / 2.0, base, 13.0, if white { rgb(40, 38, 35) } else { TEXT });
+
+            // The line: its first move in bold, the continuation dimmer, cut to fit.
+            let tokens = pv_tokens(&pos, &line.moves);
+            let tx = x + chip_w + 10.0;
+            let room = w - chip_w - 10.0;
+            let first = &tokens[0];
+            self.text_bold(l, first, tx, base + 1.0, 15.0, TEXT);
+            let fw = self.text_width(l, first, 15.0) / l.s + 6.0;
+            if tokens.len() > 1 && room - fw > 20.0 {
+                let rest = self.fit(l, &tokens[1..].join(" "), 15.0, room - fw);
+                self.text(l, &rest, tx + fw, base + 1.0, 15.0, TEXT_DIM);
+            }
+        }
+        if let Some(m) = play {
+            self.selected = None;
+            self.play_user_move(m);
         }
     }
 
     fn draw_panel(&mut self, l: &Layout) {
         let p = l.rect(PANEL_X, BOARD_Y - 6.0, PANEL_W, 8.0 * SQUARE + 12.0);
         rounded_rect(p, l.len(12.0), PANEL_BG);
+        self.engine_hover = None;
         if self.show_settings {
             self.draw_settings(l);
             return;
@@ -2233,17 +2334,32 @@ impl App {
             }
             None => {}
         }
-        self.text(l, &header, x, 200.0 + below, 15.0, TEXT_DIM);
-        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 104.0, 182.0 + below, 104.0, 25.0, true) {
+        // Two bubbles of equal height share the space down to the buttons: the engine's best
+        // moves on top, the game's moves below. While the eval is hidden the moves fill it all.
+        let area_top = 186.0 + below;
+        let area_bottom = 462.0;
+        let gap = 10.0;
+        let moves_top = if self.eval_hidden() {
+            area_top
+        } else {
+            let h = (area_bottom - area_top - gap) / 2.0;
+            self.draw_engine_lines(l, x, area_top, inner_w, h);
+            area_top + h + gap
+        };
+        let bubble = l.rect(x - 8.0, moves_top, inner_w + 16.0, area_bottom - moves_top);
+        rounded_rect(bubble, l.len(8.0), SURFACE);
+        self.text(l, &self.fit(l, &header, 14.0, inner_w - 112.0), x, moves_top + 19.0, 14.0, TEXT_DIM);
+        if !self.is_live() && self.choice_button(l, "Back to live", x + inner_w - 100.0, moves_top + 4.0, 100.0, 22.0, true) {
             self.go_live();
         }
 
         // Move list. Each cell is the index of a move; click one to view the position after it.
-        let list_top = 210.0 + below;
-        let list_h = 252.0 - below;
+        let list_top = moves_top + BUBBLE_HEAD;
+        let list_h = area_bottom - list_top - 6.0;
         let row_h = 26.0;
         let list = l.rect(x - 8.0, list_top, inner_w + 16.0, list_h);
-        rounded_rect(list, l.len(8.0), SURFACE);
+        let rule = l.rect(x, list_top - 1.0, inner_w, 1.0);
+        draw_rectangle(rule.x, rule.y, rule.w, rule.h, Color::new(1.0, 1.0, 1.0, 0.06));
 
         let shown = self.shown_game();
         let sans: Vec<String> = shown.san_moves().to_vec();
@@ -2317,7 +2433,7 @@ impl App {
             self.view_at(k + 1);
         }
         if rows.is_empty() {
-            self.text(l, "No moves yet", x, list_top + 24.0, 17.0, TEXT_DIM);
+            self.text(l, "No moves yet", x, list_top + 22.0, 16.0, TEXT_DIM);
         }
         self.history_scroll.draw_bar(l, view, content);
 
@@ -2828,7 +2944,7 @@ impl App {
             self.settings.bot_show_eval = !self.settings.bot_show_eval;
         }
         let eval_note = if self.settings.bot_show_eval {
-            "Eval bar and best move stay visible"
+            "Eval bar and best moves stay visible"
         } else {
             "Eval is hidden until the game ends"
         };

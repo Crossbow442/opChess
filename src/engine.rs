@@ -27,6 +27,10 @@ const MAX_PLY: usize = 100;
 /// How long the background analysis thinks about one position.
 pub const THINK_TIME: Duration = Duration::from_secs(6);
 pub const MAX_DEPTH: u32 = 64;
+/// How many lines the analysis (eval bar and the panel's best moves) reports.
+pub const ANALYSIS_LINES: usize = 3;
+/// The longest continuation kept for each line.
+pub const PV_LEN: usize = 12;
 
 // ------------------------------------------------------------------------- evaluation
 
@@ -476,13 +480,38 @@ impl Score {
     }
 }
 
+/// One line of an analysis: its score (White's point of view) and the moves from the analysed
+/// position, best first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PvLine {
+    pub score: Score,
+    pub moves: Vec<Move>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Analysis {
     pub position: Position,
     pub depth: u32,
+    /// The best line's score and first move.
     pub score: Score,
     pub best: Option<Move>,
+    /// The top lines, best first (at most `ANALYSIS_LINES`; empty when there is no legal move).
+    pub lines: Vec<PvLine>,
     pub finished: bool,
+}
+
+impl Analysis {
+    /// The lines with distinct first moves, best first. (While Stockfish moves to a new depth,
+    /// a new best line can briefly repeat a line from the previous depth.)
+    pub fn distinct_lines(&self) -> Vec<&PvLine> {
+        let mut out: Vec<&PvLine> = Vec::new();
+        for line in &self.lines {
+            if !line.moves.is_empty() && out.iter().all(|o| o.moves[0] != line.moves[0]) {
+                out.push(line);
+            }
+        }
+        out
+    }
 }
 
 // ------------------------------------------------------------------------- hashing
@@ -588,6 +617,10 @@ pub struct Searcher {
     pub nodes: u64,
     stopped: bool,
     root_best: Option<Move>,
+    /// Root moves skipped by the search: the lines already found at this depth (multi-PV).
+    excluded: Vec<Move>,
+    /// How many lines `run` reports (1 for the bots; `ANALYSIS_LINES` for the analysis).
+    pub lines: usize,
 }
 
 impl Default for Searcher {
@@ -606,6 +639,8 @@ impl Searcher {
             nodes: 0,
             stopped: false,
             root_best: None,
+            excluded: Vec::new(),
+            lines: 1,
         }
     }
 
@@ -638,7 +673,9 @@ impl Searcher {
 
         let mut last: Option<Analysis> = None;
         let mut prev_score = 0;
-        for depth in 1..=max_depth.min(MAX_PLY as u32 - 4) {
+        let wanted = self.lines.clamp(1, pos.legal_moves().len().max(1));
+        'deepen: for depth in 1..=max_depth.min(MAX_PLY as u32 - 4) {
+            self.excluded.clear();
             self.root_best = None;
             let mut score;
             if depth >= 4 {
@@ -667,17 +704,39 @@ impl Searcher {
                 break;
             }
             prev_score = score;
+            // The best line, then (multi-PV) the best of the remaining root moves, again and again.
+            let mut found: Vec<(i32, Vec<Move>)> = Vec::new();
+            if let Some(m) = self.root_best {
+                found.push((score, self.pv_from(&pos, m)));
+            }
+            while found.len() < wanted && !found.is_empty() {
+                self.excluded.push(found[found.len() - 1].1[0]);
+                self.root_best = None;
+                let s = self.negamax(&pos, depth as i32, 0, -INF, INF, true, true, &should_stop);
+                if self.stopped {
+                    break 'deepen;
+                }
+                let Some(m) = self.root_best else { break };
+                found.push((s, self.pv_from(&pos, m)));
+            }
+            self.excluded.clear();
+            found.sort_by_key(|(s, _)| -s);
+            let lines: Vec<PvLine> = found
+                .into_iter()
+                .map(|(s, moves)| PvLine { score: Score::from_relative(s, pos.side_to_move), moves })
+                .collect();
             let analysis = Analysis {
                 position: pos,
                 depth,
-                score: Score::from_relative(score, pos.side_to_move),
-                best: self.root_best,
+                score: lines.first().map_or(Score::from_relative(score, pos.side_to_move), |l| l.score),
+                best: lines.first().map(|l| l.moves[0]),
+                lines,
                 finished: false,
             };
             report(analysis.clone());
             let forced_mate = matches!(analysis.score, Score::Mate(n) if (n.abs() * 2) as u32 + 2 <= depth);
             last = Some(analysis);
-            if forced_mate || self.root_best.is_none() {
+            if forced_mate || last.as_ref().is_some_and(|a| a.best.is_none()) {
                 break;
             }
         }
@@ -712,6 +771,29 @@ impl Searcher {
             scored.push((m, score));
         }
         scored
+    }
+
+    /// The line starting with `first` from `pos`: `first`, then the transposition table's best
+    /// moves, up to `PV_LEN` moves (and never into a repeated position).
+    fn pv_from(&self, pos: &Position, first: Move) -> Vec<Move> {
+        let mut moves = vec![first];
+        let Some(mut p) = pos.play_if_legal(first) else { return moves };
+        let mut seen = vec![zobrist(pos)];
+        while moves.len() < PV_LEN {
+            let key = zobrist(&p);
+            if seen.contains(&key) {
+                break;
+            }
+            seen.push(key);
+            let entry = self.tt[key as usize & (TT_SIZE - 1)];
+            let Some(next) = entry.best.filter(|_| entry.key == key).and_then(|m| p.play_if_legal(m).map(|n| (m, n)))
+            else {
+                break;
+            };
+            moves.push(next.0);
+            p = next.1;
+        }
+        moves
     }
 
     fn check_stop(&mut self, should_stop: &dyn Fn() -> bool) -> bool {
@@ -860,6 +942,9 @@ impl Searcher {
         let mut legal = 0;
         for i in 0..moves.len() {
             let m = Self::pick(&mut moves, &mut scores, i);
+            if ply == 0 && self.excluded.contains(&m) {
+                continue;
+            }
             let Some(next) = pos.play_if_legal(m) else { continue };
             legal += 1;
             let quiet = !pos.is_capture(m) && m.promotion.is_none();
@@ -930,7 +1015,10 @@ impl Searcher {
         } else {
             FLAG_EXACT
         };
-        self.tt[slot] = TtEntry { key, best: best_move, score: score_to_tt(best, ply), depth: depth.min(127) as i8, flag };
+        // A root search with moves left out is not the position's real result.
+        if ply > 0 || self.excluded.is_empty() {
+            self.tt[slot] = TtEntry { key, best: best_move, score: score_to_tt(best, ply), depth: depth.min(127) as i8, flag };
+        }
         best
     }
 
@@ -1025,6 +1113,7 @@ impl BuiltinAnalyzer {
             .name("analysis".into())
             .spawn(move || {
                 let mut searcher = Searcher::new();
+                searcher.lines = ANALYSIS_LINES;
                 while let Ok(mut job) = rx.recv() {
                     // Skip straight to the newest position if several queued up.
                     while let Ok(newer) = rx.try_recv() {
@@ -1085,6 +1174,48 @@ mod tests {
     fn best_san(fen: &str, depth: u32) -> String {
         let a = analyse(fen, depth);
         to_san(&a.position, a.best.unwrap())
+    }
+
+    fn analyse_lines(fen: &str, depth: u32) -> Analysis {
+        let pos = Position::from_fen(fen).unwrap();
+        let mut searcher = Searcher::new();
+        searcher.lines = ANALYSIS_LINES;
+        searcher.run(pos, &[], depth, Duration::from_secs(60), &|| false, &mut |_| {}).unwrap()
+    }
+
+    #[test]
+    fn multipv_reports_distinct_sorted_lines() {
+        let a = analyse_lines(START_FEN, 6);
+        assert_eq!(a.lines.len(), ANALYSIS_LINES);
+        assert_eq!(a.distinct_lines().len(), ANALYSIS_LINES, "first moves must differ");
+        assert_eq!(a.best, Some(a.lines[0].moves[0]));
+        assert_eq!(a.score, a.lines[0].score);
+        for w in a.lines.windows(2) {
+            assert!(w[0].score.white_share() >= w[1].score.white_share(), "lines sorted best first: {:?}", a.lines);
+        }
+        // Every line is a legal sequence from the position.
+        for line in &a.lines {
+            let mut p = a.position;
+            for &m in &line.moves {
+                p = p.play_if_legal(m).expect("legal pv move");
+            }
+        }
+        // White wins the queen: that line comes first, well ahead of the others.
+        let a = analyse_lines("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", 5);
+        assert_eq!(to_san(&a.position, a.best.unwrap()), "Rxd5");
+        assert_eq!(a.lines.len(), ANALYSIS_LINES);
+        // Only one legal move: one line. Checkmated: no lines.
+        assert_eq!(analyse_lines("k7/8/8/8/8/8/1q6/K7 w - - 0 1", 4).lines.len(), 1);
+        let mated = analyse_lines("k7/8/8/8/8/8/1q6/1q5K w - - 0 1", 3);
+        assert!(mated.lines.is_empty() || mated.best.is_none());
+    }
+
+    #[test]
+    fn single_line_search_is_unchanged() {
+        // The bots search one line; it still carries its continuation.
+        let a = analyse(START_FEN, 5);
+        assert_eq!(a.lines.len(), 1);
+        assert_eq!(a.best, Some(a.lines[0].moves[0]));
     }
 
     #[test]

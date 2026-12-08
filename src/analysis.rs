@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::engine::{Analysis, BuiltinAnalyzer, Score};
+use crate::engine::{ANALYSIS_LINES, Analysis, BuiltinAnalyzer, PV_LEN, PvLine, Score};
 use crate::notation::parse_move;
 use crate::position::{Move, Position, START_FEN};
 
@@ -69,8 +69,9 @@ fn wait_for(rx: &Receiver<Event>, token: &str, timeout: Duration, mut on_line: i
     }
 }
 
-/// Parse a UCI "info" line into an analysis of `pos` (None for partial or bound-only lines).
-fn parse_info(line: &str, pos: &Position) -> Option<Analysis> {
+/// Parse a UCI "info" line into its multipv number (1 = best) and an analysis of `pos` holding
+/// that one line (None for partial or bound-only lines).
+fn parse_info(line: &str, pos: &Position) -> Option<(usize, Analysis)> {
     let t: Vec<&str> = line.split_whitespace().collect();
     if t.first() != Some(&"info") {
         return None;
@@ -79,12 +80,12 @@ fn parse_info(line: &str, pos: &Position) -> Option<Analysis> {
     let mut score = None;
     let mut bound = false;
     let mut multipv = 1;
-    let mut best = None;
+    let mut moves = Vec::new();
     let mut i = 1;
     while i < t.len() {
         match t[i] {
             "depth" => depth = t.get(i + 1).and_then(|v| v.parse::<u32>().ok()),
-            "multipv" => multipv = t.get(i + 1).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1),
+            "multipv" => multipv = t.get(i + 1).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1),
             "score" => {
                 let kind = t.get(i + 1).copied().unwrap_or("");
                 let value = t.get(i + 2).and_then(|v| v.parse::<i32>().ok());
@@ -93,17 +94,47 @@ fn parse_info(line: &str, pos: &Position) -> Option<Analysis> {
             }
             "lowerbound" | "upperbound" => bound = true,
             "pv" => {
-                best = t.get(i + 1).and_then(|m| parse_move(pos, m).ok());
+                let mut p = *pos;
+                for text in t[i + 1..].iter().take(PV_LEN) {
+                    let Some(m) = parse_move(&p, text).ok() else { break };
+                    p.make_move(m);
+                    moves.push(m);
+                }
                 break;
             }
             _ => {}
         }
         i += 1;
     }
-    if bound || multipv != 1 {
+    if bound || multipv == 0 {
         return None;
     }
-    Some(Analysis { position: *pos, depth: depth?, score: score?, best, finished: false })
+    let (depth, score) = (depth?, score?);
+    let best = moves.first().copied();
+    let lines = if moves.is_empty() { Vec::new() } else { vec![PvLine { score, moves }] };
+    Some((multipv, Analysis { position: *pos, depth, score, best, lines, finished: false }))
+}
+
+/// Fold one parsed info line into the latest analysis. Stockfish reports multipv 1 first at each
+/// depth, so it starts the new result and keeps the other lines until their own updates arrive.
+fn merge_info(latest: &mut Option<Analysis>, multipv: usize, info: Analysis) {
+    if multipv == 1 {
+        let rest: Vec<PvLine> = match latest.take() {
+            Some(a) if a.position == info.position => a.lines.into_iter().skip(1).collect(),
+            _ => Vec::new(),
+        };
+        let mut info = info;
+        info.lines.extend(rest);
+        *latest = Some(info);
+    } else if let Some(a) = latest.as_mut().filter(|a| a.position == info.position) {
+        let Some(line) = info.lines.into_iter().next() else { return };
+        let k = multipv - 1;
+        if k < a.lines.len() {
+            a.lines[k] = line;
+        } else if k == a.lines.len() {
+            a.lines.push(line);
+        }
+    }
 }
 
 pub(crate) fn position_command(start: &Position, moves: &[Move]) -> String {
@@ -161,6 +192,7 @@ impl Stockfish {
             let threads = thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).max(1);
             writeln!(stdin, "setoption name Threads value {threads}").ok()?;
             writeln!(stdin, "setoption name Hash value {STOCKFISH_HASH_MB}").ok()?;
+            writeln!(stdin, "setoption name MultiPV value {ANALYSIS_LINES}").ok()?;
             writeln!(stdin, "isready").ok()?;
             wait_for(&rx, "readyok", Duration::from_secs(10), |_| {}).then_some(())
         })();
@@ -264,8 +296,8 @@ fn run_session(rx: Receiver<Event>, mut stdin: ChildStdin, latest: &Mutex<Option
                         searching = true;
                     }
                 } else if let Some(pos) = current {
-                    if let Some(a) = parse_info(&line, &pos) {
-                        *latest.lock().unwrap() = Some(a);
+                    if let Some((k, a)) = parse_info(&line, &pos) {
+                        merge_info(&mut latest.lock().unwrap(), k, a);
                     }
                 }
             }
@@ -377,24 +409,56 @@ mod tests {
     #[test]
     fn parses_info_lines() {
         let pos = Position::default();
-        let a = parse_info(
+        let (k, a) = parse_info(
             "info depth 14 seldepth 25 multipv 1 score cp 31 nodes 103508 nps 234712 hashfull 33 tbhits 0 time 441 pv e2e4 e7e5",
             &pos,
         )
         .unwrap();
+        assert_eq!(k, 1);
         assert_eq!(a.depth, 14);
         assert_eq!(a.score, Score::Cp(31));
         assert_eq!(a.best.unwrap().uci(), "e2e4");
+        let pv: Vec<String> = a.lines[0].moves.iter().map(|m| m.uci()).collect();
+        assert_eq!(pv, ["e2e4", "e7e5"]);
 
         let black = Position::from_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
-        let a = parse_info("info depth 20 score mate 3 pv e7e5", &black).unwrap();
+        let (_, a) = parse_info("info depth 20 score mate 3 pv e7e5", &black).unwrap();
         assert_eq!(a.score, Score::Mate(-3));
         assert_eq!(black.side_to_move, Color::Black);
 
+        // An illegal move ends the line there.
+        let (_, a) = parse_info("info depth 9 score cp 5 pv e2e4 e2e4", &pos).unwrap();
+        assert_eq!(a.lines[0].moves.len(), 1);
+
         assert!(parse_info("info depth 20 score cp 10 lowerbound pv e2e4", &pos).is_none());
-        assert!(parse_info("info depth 20 multipv 2 score cp 10 pv d2d4", &pos).is_none());
+        assert_eq!(parse_info("info depth 20 multipv 2 score cp 10 pv d2d4", &pos).unwrap().0, 2);
         assert!(parse_info("info string NNUE evaluation enabled", &pos).is_none());
         assert!(parse_info("info depth 5 currmove e2e4 currmovenumber 1", &pos).is_none());
+    }
+
+    #[test]
+    fn merges_multipv_lines() {
+        let pos = Position::default();
+        let info = |l: &str| parse_info(l, &pos).unwrap();
+        let mut latest = None;
+        let (k, a) = info("info depth 10 multipv 1 score cp 30 pv e2e4 e7e5");
+        merge_info(&mut latest, k, a);
+        for l in ["info depth 10 multipv 2 score cp 25 pv d2d4", "info depth 10 multipv 3 score cp 20 pv g1f3"] {
+            let (k, a) = info(l);
+            merge_info(&mut latest, k, a);
+        }
+        let firsts = |a: &Analysis| a.lines.iter().map(|l| l.moves[0].uci()).collect::<Vec<_>>();
+        assert_eq!(firsts(latest.as_ref().unwrap()), ["e2e4", "d2d4", "g1f3"]);
+        // A new depth's best line replaces line 1 and keeps the others until they update.
+        let (k, a) = info("info depth 11 multipv 1 score cp 28 pv d2d4");
+        merge_info(&mut latest, k, a);
+        let a = latest.as_ref().unwrap();
+        assert_eq!((a.depth, a.score), (11, Score::Cp(28)));
+        assert_eq!(firsts(a), ["d2d4", "d2d4", "g1f3"]);
+        // A line beyond the next free slot is dropped.
+        let (k, a) = info("info depth 11 multipv 5 score cp 0 pv a2a3");
+        merge_info(&mut latest, k, a);
+        assert_eq!(latest.unwrap().lines.len(), 3);
     }
 
     #[test]

@@ -10,6 +10,8 @@ A fast desktop chess app written in Rust, with a live evaluation bar.
 - Move history in standard algebraic notation.
 - FEN / PGN import and export via the clipboard.
 - Evaluation bar powered by **Stockfish** (if installed) or a built-in alpha-beta engine.
+- The engine's top three moves, each with its evaluation and continuation, above the
+  move list. Hover a line to see its move as an arrow on the board; click it to play it.
 - Settings panel: 7 piece sets, 6 board color themes, display toggles, engine choice.
   Settings are saved to `~/Library/Application Support/OpenChess/settings.txt`.
 - The name of the opening being played (ECO code and name), shown above the move list.

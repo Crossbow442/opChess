@@ -80,15 +80,17 @@ Rules, engine, bot and lesson code are plain Rust; only `main.rs`, `pieces.rs`, 
 - The one exception is bot matches: they call `apply_fifty_move_rule()` every frame (`Outcome::FiftyMoveRule`), so engines can't shuffle forever.
 - PGN import/export lives in `Game`. SAN parsing (`notation::parse_move`) is lenient and also accepts UCI strings.
 
-**Engines.** Both produce `engine::Analysis`, whose `Score` (`Cp` / `Mate`) is always **from White's point of view**.
+**Engines.** Both produce `engine::Analysis`, whose `Score` (`Cp` / `Mate`) is always **from White's point of view**. Besides the best `score` / `best`, it carries `lines`: up to `ANALYSIS_LINES` (3) `PvLine`s (score + moves, up to `PV_LEN`), best first for the side to move. Use `distinct_lines()` to display them (it drops a line whose first move repeats an earlier one, which happens briefly with Stockfish between depths).
 - `engine.rs`: the built-in engine. It has a tapered hand-written eval and a negamax/PVS search with a transposition table, null-move pruning, LMR and quiescence search.
   - Repetition detection uses `Searcher.path`, which holds the game's prior Zobrist keys (from `history_keys`) plus the current search line. Nodes below the root treat a 2-fold repetition as a draw.
   - `BuiltinAnalyzer` runs it on a background thread. A generation counter aborts stale searches.
+  - Multi-PV: `Searcher.lines` (1 by default, so the bots are unaffected; `BuiltinAnalyzer` sets `ANALYSIS_LINES`). After each depth's normal search, `run` re-searches the root with the lines found so far in `Searcher.excluded`, once per extra line. Such a root search does not store its root TT entry. A depth only counts if all its lines finish. The continuations come from walking the TT (`pv_from`); there is no PV table.
 - `engine_old.rs` is a frozen copy of an earlier engine, compiled only for tests. It exists solely as the opponent in `engine_match`. When the engine improves meaningfully, refresh the snapshot so the match keeps measuring against the previous best.
 - `analysis.rs`: the Stockfish UCI client, plus the `Analyzer` front end the GUI uses.
   - The Stockfish session is one thread fed by a single event channel. Stdout lines and GUI requests both arrive on it.
   - Invariant: a new search is only sent after the previous one's `bestmove`. While switching, `current` is `None`, so info lines from an old search are never attributed to a new position.
   - The GUI sends the full move list (`position ... moves ...`), so Stockfish can see repetitions.
+  - The analyzer's Stockfish runs with `MultiPV` = `ANALYSIS_LINES` (the bots' Stockfish does not). `parse_info` returns the multipv number with a one-line analysis; `merge_info` folds it in: multipv 1 starts the new result and keeps the other lines until their own updates arrive.
   - `Analyzer::poll()` falls back to the built-in engine if the Stockfish process dies.
 
 **Bots (`bot.rs`).** `Level` is `Rating(100..=3200, step 100)` or `Max`.
@@ -157,6 +159,7 @@ Rules, engine, bot and lesson code are plain Rust; only `main.rs`, `pieces.rs`, 
 - **Scrolling lists** (the move list, the Lessons list) use `Scroll`: a position in design units that eases toward a target moved by the wheel or trackpad (by the distance actually scrolled, not a row per event) or by dragging the scrollbar (`Scroll::update`, `draw_bar`). Rows are drawn at fractional offsets and clipped to the list with `clip_to` (a scissor rect in physical pixels); rows only take hover and clicks while the pointer is inside the list.
 - Long panel text goes through `wrap()` / `paragraph()`. Lesson text is cut off with "..." to fit the space it has, so it never overlaps the buttons.
 - The bot setup panel has a mode switch (`settings.bot_match_mode`): you vs bot (`draw_play_setup`) or bot vs bot (`draw_match_setup`).
+- **The game panel** shows the status, the eval line (or who is playing), the opening name, then two bubbles of equal height (`BUBBLE_HEAD` header row each): **Best moves** on top (`draw_engine_lines`: an eval chip and the line in SAN per engine line, from `pv_tokens`) and the game's **Moves** below. While the eval is hidden (`eval_hidden`) the Best moves bubble is gone and the moves fill the space. Hovering an engine line sets `App::engine_hover`, which `draw_board` draws as a green arrow (a frame later, since the panel draws after the board). Clicking a line plays its first move through `play_user_move`, but only live and on your turn.
 - The game panel's buttons: a mode-dependent top row, then quiet utilities (Copy FEN / Copy PGN, then Paste game or Flip board / Settings), then the main action at the bottom:
   - Free play: New game / Flip, and Play vs bot / Lessons (both primary).
   - Bot game in progress: Takeback / Resign, and Leave game.
