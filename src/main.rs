@@ -66,6 +66,8 @@ const ERROR: Color = rgb(236, 108, 92);
 const GOOD: Color = rgb(156, 210, 100);
 /// Lessons: the arrow for the move to play, the author's own arrows, marked squares,
 /// and the square of the piece to move (a practice hint).
+/// Arrow shaft width, as a fraction of a square.
+const ARROW_SHAFT: f32 = 0.17;
 const ARROW_MOVE: Color = Color::new(0.2, 0.72, 0.32, 0.82);
 const ARROW_NOTE: Color = Color::new(1.0, 0.6, 0.1, 0.82);
 const MARK: Color = Color::new(0.92, 0.32, 0.22, 0.5);
@@ -498,6 +500,98 @@ struct Annotations {
     arrows: Vec<(Square, Square, Color)>,
 }
 
+/// The colour of an arrow or highlighted square drawn with the right mouse button, picked by
+/// the modifier held: none, Shift, Alt/Option or Ctrl/Cmd.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ink {
+    Plain,
+    Green,
+    Blue,
+    Yellow,
+}
+
+impl Ink {
+    fn held() -> Ink {
+        let down = |a, b| is_key_down(a) || is_key_down(b);
+        if down(KeyCode::LeftShift, KeyCode::RightShift) {
+            Ink::Green
+        } else if down(KeyCode::LeftAlt, KeyCode::RightAlt) {
+            Ink::Blue
+        } else if down(KeyCode::LeftControl, KeyCode::RightControl) || down(KeyCode::LeftSuper, KeyCode::RightSuper) {
+            Ink::Yellow
+        } else {
+            Ink::Plain
+        }
+    }
+
+    fn parse(text: &str) -> Option<Ink> {
+        Some(match text {
+            "plain" | "" => Ink::Plain,
+            "green" => Ink::Green,
+            "blue" => Ink::Blue,
+            "yellow" => Ink::Yellow,
+            _ => return None,
+        })
+    }
+
+    /// Plain arrows are orange and plain squares red, as on chess.com.
+    fn arrow(self) -> Color {
+        match self {
+            Ink::Plain => Color::new(1.0, 0.67, 0.0, 0.8),
+            _ => self.square(),
+        }
+    }
+
+    fn square(self) -> Color {
+        match self {
+            Ink::Plain => Color::new(0.92, 0.38, 0.31, 0.8),
+            Ink::Green => Color::new(0.62, 0.81, 0.25, 0.8),
+            Ink::Blue => Color::new(0.28, 0.76, 0.98, 0.8),
+            Ink::Yellow => Color::new(0.98, 0.86, 0.2, 0.8),
+        }
+    }
+}
+
+/// Arrows and highlighted squares you draw on the board with the right mouse button. They
+/// belong to the position they were drawn on and are cleared when the board shows another one.
+#[derive(Default)]
+struct Drawing {
+    position: Option<Position>,
+    squares: Vec<(Square, Ink)>,
+    arrows: Vec<(Square, Square, Ink)>,
+}
+
+impl Drawing {
+    fn clear(&mut self) {
+        *self = Drawing::default();
+    }
+
+    /// Start drawing on `pos` (clearing what was drawn on another position).
+    fn on(&mut self, pos: Position) -> &mut Drawing {
+        if self.position != Some(pos) {
+            self.clear();
+            self.position = Some(pos);
+        }
+        self
+    }
+
+    /// Highlight a square, or take the highlight off if it already has this colour.
+    fn toggle_square(&mut self, s: Square, ink: Ink) {
+        let had = self.squares.iter().position(|&(t, _)| t == s).map(|i| self.squares.remove(i));
+        if had != Some((s, ink)) {
+            self.squares.push((s, ink));
+        }
+    }
+
+    /// Draw an arrow, or take it off if it is already there in this colour.
+    fn toggle_arrow(&mut self, from: Square, to: Square, ink: Ink) {
+        let had = self.arrows.iter().position(|&(a, b, _)| (a, b) == (from, to)).map(|i| self.arrows.remove(i));
+        if had != Some((from, to, ink)) {
+            self.arrows.push((from, to, ink));
+        }
+    }
+}
+
 struct Message {
     text: String,
     is_error: bool,
@@ -519,6 +613,11 @@ struct App {
     /// The engine line under the pointer in the best-moves bubble: (position, its first move),
     /// drawn as an arrow on the board. Set by the panel, so the board shows it a frame later.
     engine_hover: Option<(Position, Move)>,
+    /// Your arrows and highlighted squares (right mouse button).
+    drawing: Drawing,
+    /// The square a right-button press started on. Nothing is drawn until the button is
+    /// released: then it becomes an arrow (or a highlight), or removes one.
+    right_drag: Option<Square>,
     /// (viewed game, viewed ply, move count) when the move list last scrolled; None forces a scroll.
     history_key: Option<(Option<usize>, usize, usize)>,
     message: Option<Message>,
@@ -601,6 +700,8 @@ impl App {
             pending_promotion: None,
             history_scroll: Scroll::default(),
             engine_hover: None,
+            drawing: Drawing::default(),
+            right_drag: None,
             history_key: None,
             message: None,
             analyzer,
@@ -1575,7 +1676,42 @@ impl App {
         kinds.iter().enumerate().map(|(i, &k)| (k, l.rect(x0 + i as f32 * size, y0, size, size))).collect()
     }
 
+    /// Arrows and highlights, chess.com style: right-click a square to highlight it, right-drag
+    /// to draw an arrow (again to remove it), with Shift / Alt / Ctrl for other colours. Any
+    /// left click on the board clears them, and so does showing another position. Works in
+    /// every mode, browsing included.
+    fn handle_drawing(&mut self, l: &Layout) {
+        let shown = self.shown_position();
+        if self.drawing.position.is_some_and(|p| p != shown) {
+            self.drawing.clear();
+        }
+        if self.pending_promotion.is_some() {
+            self.right_drag = None;
+            return;
+        }
+        let mouse = mouse_position();
+        if is_mouse_button_pressed(MouseButton::Right) {
+            self.right_drag = self.square_at(l, mouse);
+        }
+        if is_mouse_button_released(MouseButton::Right) {
+            if let (Some(from), Some(to)) = (self.right_drag.take(), self.square_at(l, mouse)) {
+                let ink = Ink::held();
+                let d = self.drawing.on(shown);
+                if from == to {
+                    d.toggle_square(from, ink);
+                } else {
+                    d.toggle_arrow(from, to, ink);
+                }
+            }
+        }
+        if is_mouse_button_pressed(MouseButton::Left) && self.square_at(l, mouse).is_some() {
+            self.drawing.clear();
+            self.right_drag = None;
+        }
+    }
+
     fn handle_board_input(&mut self, l: &Layout) {
+        self.handle_drawing(l);
         if !self.is_live() {
             return; // browsing: the board is read-only
         }
@@ -1776,7 +1912,9 @@ impl App {
             }
         }
         let notes = self.lesson_annotations();
-        for &(s, color) in &notes.squares {
+        let drawn = self.drawing.position.is_some_and(|p| p == *pos);
+        let my_squares = self.drawing.squares.iter().filter(|_| drawn).map(|&(s, ink)| (s, ink.square()));
+        for (s, color) in notes.squares.iter().copied().chain(my_squares) {
             let r = self.square_rect(l, s);
             draw_rectangle(r.x, r.y, r.w, r.h, color);
         }
@@ -1857,6 +1995,9 @@ impl App {
         if let Some((_, m)) = self.engine_hover.filter(|(p, _)| p == pos && !self.eval_hidden()) {
             self.draw_arrow(l, m.from, m.to, Color { a: 0.8, ..ACCENT });
         }
+        for &(from, to, ink) in self.drawing.arrows.iter().filter(|_| drawn) {
+            self.draw_arrow(l, from, to, ink.arrow());
+        }
 
         if let (Some(s), Some(p)) = (dragged, dragged.and_then(|s| pos.piece_at(s))) {
             let _ = s;
@@ -1923,10 +2064,28 @@ impl App {
         notes
     }
 
-    /// An arrow from the centre of one square to another, drawn over the pieces.
+    /// An arrow from the centre of one square to another, drawn over the pieces. A knight's
+    /// jump is drawn as an L: along the long side first, then the short one.
     fn draw_arrow(&self, l: &Layout, from: Square, to: Square, color: Color) {
         let a = self.square_rect(l, from).center();
         let b = self.square_rect(l, to).center();
+        let (df, dr) = (file_of(from).abs_diff(file_of(to)), rank_of(from).abs_diff(rank_of(to)));
+        if matches!((df, dr), (1, 2) | (2, 1)) {
+            // Files run across the screen and ranks up and down it, flipped or not.
+            let corner = if dr == 2 { vec2(a.x, b.y) } else { vec2(b.x, a.y) };
+            let half = l.len(SQUARE) * ARROW_SHAFT / 2.0;
+            // The first leg covers the corner; the second starts just past it, so the
+            // translucent legs never overlap.
+            let end = corner + (corner - a).normalize() * half;
+            draw_line(a.x, a.y, end.x, end.y, half * 2.0, color);
+            self.straight_arrow(l, corner + (b - corner).normalize() * half, b, color);
+        } else {
+            self.straight_arrow(l, a, b, color);
+        }
+    }
+
+    /// A straight arrow from screen point `a` to the square centre `b`.
+    fn straight_arrow(&self, l: &Layout, a: Vec2, b: Vec2, color: Color) {
         let len = a.distance(b);
         if len < 1.0 {
             return;
@@ -1934,7 +2093,7 @@ impl App {
         let dir = (b - a) / len;
         let normal = vec2(-dir.y, dir.x);
         let sq = l.len(SQUARE);
-        let (shaft, head_len, head_w) = (sq * 0.17, (sq * 0.42).min(len * 0.6), sq * 0.46);
+        let (shaft, head_len, head_w) = (sq * ARROW_SHAFT, (sq * 0.42).min(len * 0.6), sq * 0.46);
         // The head's tip stops a little short of the centre so it doesn't hide the target piece's middle.
         let tip = b - dir * sq * 0.12;
         let base = tip - dir * head_len;
@@ -3714,6 +3873,25 @@ async fn main() {
     if let Some(ply) = std::env::var("CHESS_VIEW_PLY").ok().and_then(|v| v.parse().ok()) {
         app.view_at(ply);
     }
+    // Debug aid: CHESS_DRAW=e2e4,d5:green,g1f3:blue draws arrows (two squares) and highlights
+    // (one square) as if right-clicked, with an optional colour.
+    if let Ok(spec) = std::env::var("CHESS_DRAW") {
+        let shown = app.shown_position();
+        for item in spec.split(',').map(str::trim).filter(|i| !i.is_empty()) {
+            let (squares, ink) = item.split_once(':').unwrap_or((item, ""));
+            let Some(ink) = Ink::parse(ink) else { continue };
+            let d = app.drawing.on(shown);
+            match (squares.get(..2).and_then(position::parse_square), squares.get(2..).filter(|t| !t.is_empty())) {
+                (Some(s), None) => d.toggle_square(s, ink),
+                (Some(a), Some(t)) => {
+                    if let Some(b) = position::parse_square(t) {
+                        d.toggle_arrow(a, b, ink);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 
     let mut frame = 0;
     let mut settings_were_open = false;
@@ -3773,5 +3951,30 @@ mod tests {
         assert!(draw.reached(Outcome::Checkmate { winner: Side::Black }), "winning beats holding the draw");
         assert!(!draw.reached(Outcome::Checkmate { winner: Side::White }));
         assert!(!draw.reached(Outcome::Resignation { winner: Side::White }));
+    }
+
+    #[test]
+    fn drawing_toggles_and_belongs_to_a_position() {
+        let mut d = Drawing::default();
+        let start = Position::default();
+        d.on(start).toggle_arrow(6, 21, Ink::Plain);
+        d.toggle_square(36, Ink::Plain);
+        assert_eq!((d.arrows.len(), d.squares.len()), (1, 1));
+        // The same arrow or square again in another colour recolours it; in the same colour removes it.
+        d.toggle_arrow(6, 21, Ink::Green);
+        assert_eq!(d.arrows, [(6, 21, Ink::Green)]);
+        d.toggle_arrow(6, 21, Ink::Green);
+        assert!(d.arrows.is_empty());
+        d.toggle_square(36, Ink::Plain);
+        assert!(d.squares.is_empty());
+        // The reverse arrow is a different arrow.
+        d.toggle_arrow(6, 21, Ink::Plain);
+        d.toggle_arrow(21, 6, Ink::Plain);
+        assert_eq!(d.arrows.len(), 2);
+        // Drawing on another position starts afresh.
+        let mut after = start;
+        after.make_move(Move { from: 12, to: 28, promotion: None });
+        d.on(after).toggle_square(28, Ink::Blue);
+        assert_eq!((d.arrows.len(), d.squares.len()), (0, 1));
     }
 }

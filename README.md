@@ -7,6 +7,9 @@ A fast desktop chess app written in Rust, with a live evaluation bar.
 - Full rules: castling, en passant, promotion (with piece picker), check, checkmate,
   stalemate, threefold repetition and insufficient material (no 50-move rule).
 - Click-to-move or drag-and-drop, legal-move hints, last-move and check highlights.
+- Draw on the board like on chess.com: right-click a square to highlight it, right-drag to
+  draw an arrow (knight moves get an L-shaped arrow). Hold Shift, Alt/Option or Ctrl/Cmd for
+  green, blue or yellow. Doing it again removes it; a left click on the board clears all.
 - Move history in standard algebraic notation.
 - FEN / PGN import and export via the clipboard.
 - Evaluation bar powered by **Stockfish** (if installed) or a built-in alpha-beta engine.
@@ -60,6 +63,7 @@ another binary or `CHESS_STOCKFISH=none` to use the built-in engine.
 | E | Switch between Stockfish and the built-in engine |
 | Cmd/Ctrl+V | Paste a FEN or PGN |
 | Esc | Cancel selection / close settings |
+| Right-click / right-drag | Highlight a square / draw an arrow (Shift, Alt, Ctrl/Cmd: other colours) |
 | H | Lesson hint (practice) |
 | Enter | Start / continue a lesson |
 

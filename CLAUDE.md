@@ -36,6 +36,7 @@ CHESS_SHOW_BOT=1 \                       # optional: open the Play vs bot panel
 CHESS_BOT=1 \                            # optional: start a bot game (don't combine with CHESS_PGN)
 CHESS_MATCH=1 \                          # optional: start a bot match (don't combine with CHESS_PGN)
 CHESS_VIEW_PLY=3 \                       # optional: browse to the position after 3 moves
+CHESS_DRAW="g1f3,e5:green,d1h5:blue" \   # optional: draw arrows (two squares) / highlight squares (one), as if right-clicked
 CHESS_SCREENSHOT_AFTER=12 \              # optional: seconds before the screenshot (default 2.5), e.g. to let a match play
 ./target/release/openchess
 ```
@@ -159,6 +160,7 @@ Rules, engine, bot and lesson code are plain Rust; only `main.rs`, `pieces.rs`, 
 - **Scrolling lists** (the move list, the Lessons list) use `Scroll`: a position in design units that eases toward a target moved by the wheel or trackpad (by the distance actually scrolled, not a row per event) or by dragging the scrollbar (`Scroll::update`, `draw_bar`). Rows are drawn at fractional offsets and clipped to the list with `clip_to` (a scissor rect in physical pixels); rows only take hover and clicks while the pointer is inside the list.
 - Long panel text goes through `wrap()` / `paragraph()`. Lesson text is cut off with "..." to fit the space it has, so it never overlaps the buttons.
 - The bot setup panel has a mode switch (`settings.bot_match_mode`): you vs bot (`draw_play_setup`) or bot vs bot (`draw_match_setup`).
+- **Drawing on the board** (chess.com style, `handle_drawing`, called first in `handle_board_input` so it works in every mode and while browsing): right-click a square toggles a highlight, right-drag toggles an arrow. Both happen only on release (`App::right_drag` holds the press square; there is no preview while dragging). The modifier picks the `Ink`: none (orange arrow / red square), Shift green, Alt blue, Ctrl/Cmd yellow; the same thing in another colour recolours it. `App::drawing` (`Drawing`) belongs to one position: it is cleared when the shown position changes and by any left click on the board. `draw_arrow` draws knight jumps as an L (`ARROW_SHAFT`; the legs don't overlap, so translucent colours stay even).
 - **The game panel** shows the status, the eval line (or who is playing), the opening name, then two bubbles of equal height (`BUBBLE_HEAD` header row each): **Best moves** on top (`draw_engine_lines`: an eval chip and the line in SAN per engine line, from `pv_tokens`) and the game's **Moves** below. While the eval is hidden (`eval_hidden`) the Best moves bubble is gone and the moves fill the space. Hovering an engine line sets `App::engine_hover`, which `draw_board` draws as a green arrow (a frame later, since the panel draws after the board). Clicking a line plays its first move through `play_user_move`, but only live and on your turn.
 - The game panel's buttons: a mode-dependent top row, then quiet utilities (Copy FEN / Copy PGN, then Paste game or Flip board / Settings), then the main action at the bottom:
   - Free play: New game / Flip, and Play vs bot / Lessons (both primary).
